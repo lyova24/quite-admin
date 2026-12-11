@@ -4,6 +4,8 @@
 
 - Show an indicator beside the profile avatar when PyPI has a newer stable release compatible with the server's Python version. The profile shows the installed and available versions and links to the release notes.
 - Check for updates by default after a signed-in user opens an admin page. The server queries PyPI and caches successful checks for six hours per worker. Set `check_for_updates=False` in `Admin()` to disable these requests.
+- Require a patched OpenTelemetry API in the FastAPI extra and use compatible versions when testing older FastAPI and Starlette combinations.
+- Update the documentation toolchain's cross-spawn, glob and minimatch dependencies to patched versions.
 
 ## 0.8.18 — 2026-11-13
 

@@ -60,14 +60,15 @@ def check(args, environment):
     if args.profile == "minimum":
         runtime = [lower_bound(requirement) for requirement in runtime]
     elif args.profile == "starlette-0":
-        runtime.append("starlette<1")
+        # FastAPI releases that support Starlette 0.x still use the old OpenTelemetry API.
+        runtime.extend(["starlette<1", "opentelemetry-api<1.46"])
     tools = configuration["dependency-groups"]["gino-check" if args.legacy else "dev"]
     tools = [requirement for requirement in tools if not requirement.startswith("quite-admin[")]
-    # In legacy profiles these frameworks also need real declared endpoint checks.
+    # Pin the framework dependencies installed by the legacy test group at their floors.
     if args.legacy and args.profile == "minimum":
         tools = [
             lower_bound(requirement)
-            if requirement.startswith(("fastapi>=", "litestar>="))
+            if requirement.startswith(("fastapi>=", "litestar>=", "opentelemetry-api>="))
             else requirement
             for requirement in tools
         ]

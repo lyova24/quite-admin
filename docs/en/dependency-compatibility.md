@@ -20,6 +20,7 @@ virtual environments; endpoint runs do not rewrite `uv.lock`.
 | Tortoise ORM | `>=0.25.4,<1.0` | Includes compatibility with current aiosqlite |
 | Peewee | `>=3.17,<4` | Native synchronous adapter |
 | FastAPI | `>=0.162,<1` | Verified framework floor with the current Starlette ranges |
+| OpenTelemetry API | `>=1.45.2,<2` | FastAPI extra and GINO integration checks |
 | Litestar | `>=2.20,<3` | Verified framework floor across the Python range |
 | GINO | `>=1.0.1,<1.1` | Separate `gino-legacy` extra |
 | SQLAlchemy for GINO | `>=1.3.24,<1.4` | Isolated from SQLAlchemy 2.x / SQLModel |
@@ -29,6 +30,9 @@ SQLAlchemy 2.1, Tortoise 1.x and Peewee 4.x are outside these ranges. **Latest**
 the newest mutually compatible stable versions within the declared ranges. Transitive
 requirements follow their owners' metadata; each report records the actual resolved versions.
 The jobs test coherent environments rather than every Cartesian combination of package versions.
+The OpenTelemetry API floor includes the security fix in 1.45.2. FastAPI versions that
+support Starlette 0.x use the logging API from the 1.45 series. The Starlette 0.x profile
+therefore resolves OpenTelemetry API below 1.46.
 
 ## Automated profiles
 
