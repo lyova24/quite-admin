@@ -7,6 +7,14 @@ const seed = JSON.parse(
   await readFile(new URL("../build/docs/demo/seed.json", import.meta.url)),
 );
 
+test("the demo profile shows the build version without checking for releases", () => {
+  for (const language of ["en", "ru"]) {
+    const shell = seed.shellPages[language];
+    assert.ok(shell.includes(`Quite Admin <span>v${seed.version}</span>`));
+    assert.ok(!shell.includes("data-update-status-url"));
+  }
+});
+
 test("demo listings use the shared localized table pin controls", () => {
   const slugs = Object.keys(seed.collections).sort();
   for (const language of ["en", "ru"]) {

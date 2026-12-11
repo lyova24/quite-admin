@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0 — 2026-12-11
+
+- Show an indicator beside the profile avatar when PyPI has a newer stable release compatible with the server's Python version. The profile shows the installed and available versions and links to the release notes.
+- Check for updates by default after a signed-in user opens an admin page. The server queries PyPI and caches successful checks for six hours per worker. Set `check_for_updates=False` in `Admin()` to disable these requests.
+
 ## 0.8.18 — 2026-11-13
 
 - Allow replacing a required forward SQLAlchemy relationship with another existing record, including composite foreign keys. Continue rejecting empty selections and detaching required children; keep scalar and relationship changes atomic.

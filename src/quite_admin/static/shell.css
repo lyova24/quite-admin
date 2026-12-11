@@ -11,7 +11,7 @@
 .sidebar-pages { margin-top: .5rem; padding-top: .5rem; border-top: var(--border); }
 .sidebar-footer { position: relative; flex: none; padding: .625rem .75rem; }
 .sidebar-profile { position: relative; width: fit-content; }
-.profile-trigger { width: 2rem; height: 2rem; padding: 0; list-style: none; cursor: pointer; border-radius: 50%; }
+.profile-trigger { position: relative; width: 2rem; height: 2rem; padding: 0; list-style: none; cursor: pointer; border-radius: 50%; }
 .profile-trigger::-webkit-details-marker { display: none; }
 .profile-trigger .avatar, .profile-identity .avatar { width: 2rem; height: 2rem; flex: 0 0 2rem; background: var(--paper); font-size: var(--text-xs); }
 .profile-popover { position: absolute; inset-inline-start: calc(100% + .75rem); bottom: 0; width: min(17rem, calc(100vw - var(--sidebar-rail-width) - .5rem)); max-height: calc(100vh - 1rem); max-height: calc(100dvh - 1rem); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: .5rem; border: var(--border); border-radius: var(--radius); color: var(--text); background: var(--paper); box-shadow: 0 .5rem 1.75rem #0009; z-index: 80; }
@@ -19,6 +19,10 @@
 .profile-identity { display: flex; align-items: center; gap: .625rem; padding: .5rem; }
 .profile-identity strong { min-width: 0; font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
 .profile-version { padding: 0 .5rem .375rem; color: var(--muted); font-size: var(--text-xs); }
+.profile-update-indicator { position: absolute; inset-block-start: 0; inset-inline-end: 0; width: .75rem; height: .75rem; border: 2px solid var(--paper); border-radius: 50%; background: var(--accent); pointer-events: none; }
+@media (forced-colors: active) { .profile-update-indicator { forced-color-adjust: none; border-color: Canvas; background: Highlight; } }
+.profile-update { display: grid; gap: .125rem; padding: .375rem .5rem; border-top: var(--border); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.profile-update a { justify-self: start; text-decoration: underline; text-underline-offset: .15em; }
 .profile-signout { display: flex; align-items: center; gap: .625rem; width: 100%; margin-top: .25rem; padding: .625rem .5rem; border: 0; border-top: var(--border); background: transparent; color: var(--text); border-radius: var(--radius-control); font-size: var(--text-sm); text-align: start; }
 .profile-signout:hover { background: var(--hover); }
 

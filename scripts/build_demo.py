@@ -249,6 +249,7 @@ async def build(output):
                     title=admin.title,
                     description=admin.description,
                     language=language,
+                    quite_admin_version=__version__,
                     t=translations.gettext,
                     tn=translations.ngettext,
                     identity=SimpleNamespace(subject="admin", display_name="admin"),

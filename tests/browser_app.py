@@ -125,6 +125,7 @@ for mount, theme in (
         secret_key="browser-fixture-only-" * 3,
         history_level="all",
         secure_cookies=False,
+        check_for_updates=False,
         session_cookie=mount[1:] + "_session",
         storage=f"{_storage.name}/admin-state.sqlite3",
         adapters=[
@@ -161,6 +162,7 @@ cursor_admin = Admin(
     auth=PasswordAuth.single_user("admin", "browser-test-password"),
     secret_key="browser-cursor-fixture-" * 3,
     secure_cookies=False,
+    check_for_updates=False,
     session_cookie="cursor_session",
     storage=f"{_storage.name}/cursor-state.sqlite3",
     adapters=[SQLAdapter(engine, include_tables=("entries", "customers"))],
@@ -175,6 +177,7 @@ values_admin = Admin(
     auth=PasswordAuth.single_user("admin", "browser-test-password"),
     secret_key="browser-values-fixture-" * 3,
     secure_cookies=False,
+    check_for_updates=False,
     session_cookie="values_session",
     storage=f"{_storage.name}/values-state.sqlite3",
     adapters=[SQLAdapter(engine, include_tables=("previews",))],
@@ -219,6 +222,7 @@ editing_admin = Admin(
     auth=PasswordAuth.single_user("admin", "browser-test-password"),
     secret_key="browser-edit-values-" * 3,
     secure_cookies=False,
+    check_for_updates=False,
     session_cookie="editing_session",
     storage=f"{_storage.name}/editing-state.sqlite3",
     adapters=[editing_adapter],
@@ -247,6 +251,7 @@ for first_field in ("name", "active", "customer_id"):
         auth=PasswordAuth.single_user("admin", "browser-test-password"),
         secret_key="browser-row-fixture-only-" * 3,
         secure_cookies=False,
+        check_for_updates=False,
         session_cookie=f"row_{first_field}_session",
         storage=f"{_storage.name}/row-{first_field}-state.sqlite3",
         adapters=[SQLAdapter(engine, include_tables=("entries", "customers"))],
@@ -265,3 +270,14 @@ for first_field in ("name", "active", "customer_id"):
         ),
     )
     row_admin.mount_fastapi(app, f"/rows-{first_field}")
+
+# The browser test intercepts the same-origin update check for this mount.
+updates_admin = Admin(
+    auth=PasswordAuth.single_user("admin", "browser-test-password"),
+    secret_key="browser-updates-fixture-" * 3,
+    language="ru",
+    secure_cookies=False,
+    session_cookie="updates_session",
+    history_enabled=False,
+)
+updates_admin.mount_fastapi(app, "/tools/updates")

@@ -68,6 +68,8 @@ RUSSIAN = {
     "Cards": "Карточки",
     "Table list": "Список таблиц",
     "Profile": "Профиль",
+    "Quite Admin {version} is available": "Доступна Quite Admin {version}",
+    "What's new": "Что нового",
     "Expand sidebar": "Развернуть боковую панель",
     "Collapse sidebar": "Свернуть боковую панель",
     "Choose a table to start working.": "Выберите таблицу, чтобы начать работу.",

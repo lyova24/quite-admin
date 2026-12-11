@@ -31,8 +31,8 @@ def check(root: Path, tag: str | None = None) -> tuple[str, str]:
     ):
         raise ValueError("uv.lock version does not match pyproject.toml.")
     template = (root / "src/quite_admin/templates/quite_admin/base.html").read_text()
-    if f">v{version}</span>" not in template:
-        raise ValueError("The UI version does not match pyproject.toml.")
+    if ">v{{ quite_admin_version }}</span>" not in template:
+        raise ValueError("The UI must display the package version from the template context.")
     changelog = (root / "CHANGELOG.md").read_text()
     match = re.search(
         rf"^## {re.escape(version)}(?P<heading>[^\n]*)\n(?P<notes>.*?)(?=^## |\Z)",

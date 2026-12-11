@@ -8,6 +8,8 @@ from urllib.parse import urlencode, urlsplit
 from starlette.requests import Request
 from starlette.responses import Response
 
+import quite_admin
+
 from .._display import display_kind, display_value
 from .assets import script_integrity, script_names
 from .web import STATIC_DIR, TEMPLATE_API_VERSION
@@ -130,6 +132,12 @@ class Rendering:
             "description": self.description,
             "language": self.language,
             "theme": self.theme,
+            "quite_admin_version": quite_admin.__version__,
+            "update_status_url": (
+                self._url(request, "/update-status")
+                if identity is not None and self.check_for_updates
+                else None
+            ),
             "logo_url": self._url(request, "/logo") if self.logo is not None else None,
             "t": self.gettext,
             "tn": self.ngettext,

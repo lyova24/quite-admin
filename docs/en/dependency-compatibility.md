@@ -14,6 +14,7 @@ virtual environments; endpoint runs do not rewrite `uv.lock`.
 | itsdangerous | `>=2.2,<3` | Signed sessions and revisions |
 | python-multipart | `>=0.0.20,<1` | Form parsing |
 | AnyIO | `>=4.15.1,<5` | Async/worker execution across supported Python versions |
+| packaging | `>=24.2,<27` | Version comparison and Python compatibility for update checks |
 | SQLAlchemy | `>=2.0.52,<2.1` | Native ORM and SQL reflection; includes Python 3.15 support |
 | SQLModel | `>=0.0.27,<0.1` | Explicit `sqlmodel` extra, also included in `all` |
 | Tortoise ORM | `>=0.25.4,<1.0` | Includes compatibility with current aiosqlite |

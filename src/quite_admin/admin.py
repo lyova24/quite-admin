@@ -18,12 +18,13 @@ from starlette.exceptions import HTTPException
 from starlette.middleware import Middleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
-from starlette.responses import FileResponse, RedirectResponse, Response
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import Receive, Scope, Send
 
+from ._admin import updates
 from ._admin.bulk import BulkViews
 from ._admin.exporting import ExportViews
 from ._admin.foreign_keys import ForeignKeyViews
@@ -164,6 +165,7 @@ class Admin(
         history_retention_days: int | None = 90,
         schema_auto_limit: bool = True,
         schema_table_limit: int = 100,
+        check_for_updates: bool = True,
     ) -> None:
         if len(secret_key.encode()) < 32:
             raise ValueError("secret_key must contain at least 32 bytes of random secret material.")
@@ -173,6 +175,8 @@ class Admin(
             raise ValueError("history_enabled must be a boolean.")
         if not isinstance(schema_auto_limit, bool):
             raise ValueError("schema_auto_limit must be a boolean.")
+        if not isinstance(check_for_updates, bool):
+            raise ValueError("check_for_updates must be a boolean.")
         if type(schema_table_limit) is not int or schema_table_limit <= 0:
             raise ValueError("schema_table_limit must be a positive integer.")
         if history_retention_days is not None and (
@@ -208,6 +212,7 @@ class Admin(
         self.history_retention_days = history_retention_days
         self.schema_auto_limit = schema_auto_limit
         self.schema_table_limit = schema_table_limit
+        self.check_for_updates = check_for_updates
         self._next_history_cleanup = 0.0
         self._lifespan_users = 0
         self._history_signer = URLSafeTimedSerializer(secret_key, salt="quite-admin-history")
@@ -233,6 +238,7 @@ class Admin(
             Route("/login", self._login, methods=["GET", "POST"]),
             Route("/logout", self._logout, methods=["POST"]),
             Route("/", self._dashboard),
+            Route("/update-status", self._update_status),
             Route("/schema", self._schema),
             Route("/history", self._history),
             Route("/history/users", self._history_users),
@@ -255,7 +261,7 @@ class Admin(
             routes=routes,
             lifespan=self.lifespan,
             middleware=[
-                Middleware(SecurityHeaders),
+                Middleware(SecurityHeaders, session_cookie=session_cookie),
                 Middleware(
                     SessionMiddleware,
                     secret_key=secret_key,
@@ -606,6 +612,15 @@ class Admin(
         return await self._render(
             request, "quite_admin/dashboard.html", trusted_scripts=("dashboard.js",)
         )
+
+    async def _update_status(self, request: Request) -> Response:
+        from . import __version__
+
+        request.state.quite_admin_read_only_session = True
+        if not self.check_for_updates:
+            return Response(status_code=404)
+        await self._identity(request)
+        return JSONResponse({"version": await updates.checker.newer_than(__version__)})
 
     async def _schema(self, request):
         await self._identity(request)

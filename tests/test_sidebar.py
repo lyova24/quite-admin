@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from quite_admin import Admin, Page
+from quite_admin import Admin, Page, __version__
 
 from .helpers import login
 
@@ -41,6 +41,7 @@ async def test_fixed_rail_is_localized_mount_scoped_and_hash_trusted(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         signed_out = await client.get("/tools/admin/login")
         assert "data-sidebar-toggle" not in signed_out.text
+        assert "data-update-status-url" not in signed_out.text
         assert "navigation.js" not in signed_out.text
         await login(client, "/tools/admin")
         for path in ("/", "/schema", "/history", "/pages/report"):
@@ -53,6 +54,8 @@ async def test_fixed_rail_is_localized_mount_scoped_and_hash_trusted(
             )[0]
             assert f'aria-label="{home}"' in aside
             assert f'aria-label="{profile}"' in aside
+            assert f"Quite Admin <span>v{__version__}</span>" in aside
+            assert 'data-update-status-url="/tools/admin/update-status"' in aside
             assert 'href="/tools/admin/"' in aside
             assert 'action="/tools/admin/logout"' in aside
             assert 'name="__csrf"' in aside

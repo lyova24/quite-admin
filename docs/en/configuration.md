@@ -15,6 +15,7 @@ All `Admin(...)` arguments are keyword-only. Configure the instance before servi
 | `secure_cookies` | `True`; use `False` only for local HTTP |
 | `session_cookie` | `"quite_admin_session"`; choose distinct names for separate admins on the same domain |
 | `session_max_age` | `28800` seconds (8 hours); positive session, revision and cursor lifetime |
+| `check_for_updates` | `True`; [check PyPI for Quite Admin updates](deployment.md#update-checks) |
 | `logger`, `log_structured` | `None`, `False`; application-owned [logging](logging.md) |
 | `hooks` | `None`; optional `OperationHooks` for the [write lifecycle](extensions.md) |
 | `storage` | `None`; environment URL or private local SQLite, or an explicit path, URL or `AdminStore`; see [storage](storage.md) |

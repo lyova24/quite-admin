@@ -15,6 +15,7 @@
 | `secure_cookies` | `True`; `False` допустим только для локального HTTP |
 | `session_cookie` | `"quite_admin_session"`; разным админкам одного домена задайте разные имена |
 | `session_max_age` | `28800` секунд (8 часов); положительное время жизни сессии, ревизий и курсоров |
+| `check_for_updates` | `True`; [проверять обновления Quite Admin на PyPI](deployment.md#update-checks) |
 | `logger`, `log_structured` | `None`, `False`; [логирование](logging.md) под управлением приложения |
 | `hooks` | `None`; необязательные `OperationHooks` для [жизненного цикла записи](extensions.md) |
 | `storage` | `None`; URL окружения или локальная SQLite либо явно заданный путь, URL или `AdminStore`; см. [хранилище](storage.md) |

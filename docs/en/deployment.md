@@ -66,3 +66,25 @@ activity history and the mount URL behind your proxy. Connect
 Use [public API guarantees](api-stability.md) and the
 [dependency compatibility guide](dependency-compatibility.md) when planning upgrades.
 Release and migration notes are in the [changelog](https://github.com/lyova24/quite-admin/blob/master/CHANGELOG.md).
+
+## Check for Quite Admin updates {#update-checks}
+
+With the default `check_for_updates=True`, the browser requests update status
+from your application when a signed-in user opens an admin page. Each worker
+checks PyPI over HTTPS as needed and caches a successful check for six hours.
+If a newer stable release has a non-yanked distribution compatible with the
+server's Python version, an indicator appears by the profile avatar. Open the
+profile and select **What's new** to read the release notes.
+If PyPI is unavailable, the admin remains usable and a later page visit can retry the check.
+
+Add `check_for_updates=False` to the arguments you already pass to `Admin` to
+disable the indicator and the outgoing request. Use this setting if your
+deployment must run without access to PyPI.
+
+```python
+admin = Admin(
+    auth=auth_backend,
+    secret_key=session_secret,
+    check_for_updates=False,
+)
+```

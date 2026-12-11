@@ -24,14 +24,23 @@ STATIC_DIR = Path(__file__).parents[1] / "static"
 
 
 class SecurityHeaders:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, session_cookie: str) -> None:
         self.app = app
+        self._session_cookie_prefix = f"{session_cookie}=".encode("latin-1")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         async def secure_send(message: dict) -> None:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
-                scripts = scope.get("state", {}).get("quite_admin_script_hashes", ())
+                state = scope.get("state", {})
+                if state.get("quite_admin_read_only_session"):
+                    # Starlette 0.x can resend a session cookie even on read-only requests.
+                    headers = [
+                        (key, value)
+                        for key, value in headers
+                        if key != b"set-cookie" or not value.startswith(self._session_cookie_prefix)
+                    ]
+                scripts = state.get("quite_admin_script_hashes", ())
                 script_policy = " ".join("'" + value + "'" for value in scripts) or "'none'"
                 headers.extend(
                     [

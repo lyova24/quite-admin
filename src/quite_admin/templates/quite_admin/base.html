@@ -27,11 +27,22 @@
           {% if history_allowed %}{{ rail_link(url('/history'), t('Activity history'), 'history', history_page) }}{% endif %}
           {% if pages %}<div class="sidebar-pages">{% for item in pages %}{{ rail_link(url('/pages/' ~ item.slug), item.title, 'page', page and page.slug == item.slug) }}{% endfor %}</div>{% endif %}
         </nav>
-        <footer class="sidebar-footer">
+        <footer class="sidebar-footer"{% if update_status_url %} data-update-status-url="{{ update_status_url }}"{% endif %}>
+          {% if update_status_url %}<span class="sr-only" id="admin-profile-update-status"></span>{% endif %}
           <details class="sidebar-profile" data-sidebar-profile>
-            <summary class="profile-trigger" data-profile-toggle aria-label="{{ t('Profile') }}" title="{{ t('Profile') }}" aria-controls="admin-profile-menu"><span class="avatar" aria-hidden="true">{{ (identity.display_name or identity.subject)[:1]|upper }}</span></summary>
+            <summary class="profile-trigger" data-profile-toggle aria-label="{{ t('Profile') }}" title="{{ t('Profile') }}" aria-controls="admin-profile-menu"{% if update_status_url %} aria-describedby="admin-profile-update-status"{% endif %}>
+              <span class="avatar" aria-hidden="true">{{ (identity.display_name or identity.subject)[:1]|upper }}</span>
+              {% if update_status_url %}<span class="profile-update-indicator" data-profile-update-indicator aria-hidden="true" hidden></span>{% endif %}
+            </summary>
             <div class="profile-popover" id="admin-profile-menu" data-profile-popover>
-              <div class="profile-identity"><span class="avatar" aria-hidden="true">{{ (identity.display_name or identity.subject)[:1]|upper }}</span><strong>{{ identity.display_name or identity.subject }}</strong></div><p class="profile-version">Quite Admin <span>v0.8.18</span></p>
+              <div class="profile-identity"><span class="avatar" aria-hidden="true">{{ (identity.display_name or identity.subject)[:1]|upper }}</span><strong>{{ identity.display_name or identity.subject }}</strong></div>
+              <p class="profile-version">Quite Admin <span>v{{ quite_admin_version }}</span></p>
+              {% if update_status_url %}
+                <div class="profile-update" data-profile-update hidden>
+                  <p data-profile-update-label data-message="{{ t('Quite Admin {version} is available') }}"></p>
+                  <a data-profile-update-link>{{ t("What's new") }}</a>
+                </div>
+              {% endif %}
               <form method="post" action="{{ url('/logout') }}">{{ csrf_input() }}<button class="profile-signout" type="submit">{{ shell_icon('logout') }}{{ t('Sign out') }}</button></form>
             </div>
           </details>

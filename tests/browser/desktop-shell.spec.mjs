@@ -23,6 +23,7 @@ test('the fixed rail contains navigation icons and a profile without extra layou
   await expect(page.locator('.sidebar-rail-navigation').getByRole('link', {name:'Activity history',exact:true})).toBeVisible();
   await expect(page.locator('.sidebar-footer [data-profile-toggle]')).toHaveAccessibleName('Profile');
   await expect(page.getByRole('button', {name:'Sign out',exact:true})).toBeHidden();
+  await expect(sidebar.locator('[data-update-status-url]')).toHaveCount(0);
   await page.locator('.sidebar-home').hover();
   await expect(page.locator('[data-table-directory]')).toBeHidden();
 });
@@ -72,6 +73,39 @@ test('the profile opens to the avatar right, closes with Escape and outside clic
   await page.getByRole('button', {name:'Sign out',exact:true}).click();
   expect((await request).method()).toBe('POST');
   await expect(page).toHaveURL(/\/admin\/login$/);
+});
+
+test('the profile marks an available update and links to the localized release notes action', async ({page}) => {
+  const mount = '/tools/updates';
+  const statusPath = `${mount}/update-status`;
+  let version = null;
+  await page.route(statusPath, route => route.fulfill({json: {version}}));
+  await page.goto(`${mount}/login`);
+  await expect(page.locator('[data-update-status-url]')).toHaveCount(0);
+  await page.getByLabel('Имя пользователя').fill('admin');
+  await page.getByLabel('Пароль', {exact:true}).fill('browser-test-password');
+  const initialCheck = page.waitForResponse(response => new URL(response.url()).pathname === statusPath);
+  await page.getByRole('button', {name:'Войти', exact:true}).click();
+  expect((await initialCheck).request().method()).toBe('GET');
+  const profile = page.locator('[data-profile-toggle]');
+  const indicator = profile.locator('[data-profile-update-indicator]');
+  await expect(indicator).toBeHidden();
+  await profile.press('Enter');
+  const menu = page.locator('[data-profile-popover]');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('link', {name:'Что нового'})).toHaveCount(0);
+
+  version = '0.9.1';
+  await page.reload();
+  await expect(indicator).toBeVisible();
+  await expect(profile).toHaveAccessibleName('Профиль');
+  await expect(profile).toHaveAccessibleDescription('Доступна Quite Admin v0.9.1');
+  await profile.press('Enter');
+  await expect(menu.getByText('Доступна Quite Admin v0.9.1', {exact:true})).toBeVisible();
+  const releaseLink = menu.getByRole('link', {name:'Что нового'});
+  await expect(releaseLink).toHaveAttribute('href', 'https://github.com/lyova24/quite-admin/releases/tag/v0.9.1');
+  await expect(releaseLink).toHaveAttribute('target', '_blank');
+  await expect(releaseLink).toHaveAttribute('rel', 'noopener noreferrer');
 });
 
 test('profile focus dismissal does not intercept the shared modal Escape key', async ({page}) => {

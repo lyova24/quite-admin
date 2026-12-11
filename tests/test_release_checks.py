@@ -51,3 +51,12 @@ def test_release_requires_matching_versions_tag_and_finalized_changelog(release_
     path.write_text(path.read_text().replace(f"Version: {version}", "Version: 99.0.0"))
     with pytest.raises(ValueError, match="README version"):
         check(release_tree, "v" + version)
+
+
+def test_release_requires_dynamic_ui_version(release_tree):
+    version, _ = check(release_tree)
+    template = release_tree / "src/quite_admin/templates/quite_admin/base.html"
+    template.write_text(template.read_text().replace("{{ quite_admin_version }}", version))
+
+    with pytest.raises(ValueError, match="UI must display the package version"):
+        check(release_tree)
