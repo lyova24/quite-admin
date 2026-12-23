@@ -58,6 +58,27 @@ test('history filters the authenticated user and table in journal cards', async 
   expect(errors).toEqual([]);
 });
 
+test('history offers bulk actions and keeps all actions across period changes', async ({page}) => {
+  await page.goto('/admin/history');
+  await chooseFilter(page, 'action', 'Custom action: Reset counters');
+  await expect(page.locator('#history-action')).toHaveValue('action:reset');
+  await page.locator('.filter-remove').click();
+  await expect(page).toHaveURL(url => url.searchParams.get('action') === '');
+  const period = await openPeriod(page, 'Quick select');
+  await period.getByRole('button', {name: 'Today', exact: true}).click();
+  await expect(page).toHaveURL(url => url.searchParams.get('date_mode') === 'day' &&
+    url.searchParams.get('action') === '');
+  await expect(page.locator('#history-action')).toHaveValue('');
+  await expect(page.locator('.activity-journal')).toContainText('Sign in');
+  await openPeriod(page, 'Date range');
+  await period.getByRole('button', {name: 'Apply period', exact: true}).click();
+  await expect(page).toHaveURL(url => url.searchParams.get('date_mode') === 'range' &&
+    url.searchParams.get('action') === '');
+  await expect(page.locator('[data-filter-edit]')).toHaveCount(0);
+  await chooseFilter(page, 'action', 'Changes only');
+  await expect(page.locator('#history-action')).toHaveValue('changes');
+});
+
 test('persisted field changes show before and after with working expand controls', async ({page}) => {
   const name = 'history-' + crypto.randomUUID();
   await page.goto('/admin/models/entries/new');

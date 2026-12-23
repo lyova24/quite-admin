@@ -338,3 +338,77 @@ async def test_deadline_cancels_async_sql_without_poisoning_pool(tmp_path, auth,
 def test_admin_rejects_invalid_read_limits(auth, option, value):
     with pytest.raises(ValueError, match=option):
         Admin(auth=auth, secret_key="s" * 32, **{option: value})
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+@pytest.mark.parametrize("related_backend", ["sql"], indirect=True)
+async def test_resource_snapshot_is_per_request_and_rechecks_permissions(
+    auth,
+    related_backend,  # noqa: F811
+    framework,
+    monkeypatch,
+):
+    adapter, models = related_backend
+    parent = await adapter.create(models["parents"], {"name": "Parent"})
+    await adapter.create(models["children"], {"name": "Child", "parent_id": parent["id"]})
+    discover = adapter.discover
+    calls = 0
+    blocked = False
+
+    async def tracked_discover():
+        nonlocal calls
+        calls += 1
+        if blocked:
+            await asyncio.Event().wait()
+        return await discover()
+
+    monkeypatch.setattr(adapter, "discover", tracked_discover)
+    admin = Admin(
+        auth=auth,
+        secret_key="s" * 48,
+        adapters=[adapter],
+        secure_cookies=False,
+        query_timeout=2,
+        max_concurrent_reads=1,
+    )
+    decisions = []
+    allowed = True
+
+    def permission(request, identity, action):
+        decisions.append(action)
+        return allowed
+
+    admin.register(models["parents"], options=ModelOptions(permission=permission))
+    host = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(admin, "mount_" + framework)(host)
+    async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+        await login(client)
+        url = "/admin/models/children/"
+        page = await client.get(url)
+        assert page.status_code == 200 and 'class="relation-value"' in page.text
+        # The picker, export, FK links and sidebar all use the same metadata.
+        assert calls == 1
+        assert decisions.count("list") > 1
+
+        admin.register(
+            models["parents"], options=ModelOptions(slug="renamed", permission=permission)
+        )
+        refreshed = await client.get(url)
+        assert 'href="/admin/models/renamed/' in refreshed.text
+        assert calls == 2
+
+        allowed = False
+        restricted = await client.get(url)
+        assert restricted.status_code == 200 and 'class="relation-value"' not in restricted.text
+        assert calls == 3
+
+        blocked = True
+        admin._read_limits.timeout = 0.02
+        assert (await client.get(url)).status_code == 504
+        assert calls == 4  # Rendering the error must not retry the same timed-out discovery.
+        blocked = False
+        admin._read_limits.timeout = 2
+        allowed = True
+        recovered = await client.get(url)
+        assert recovered.status_code == 200 and 'class="relation-value"' in recovered.text
+        assert calls == 5

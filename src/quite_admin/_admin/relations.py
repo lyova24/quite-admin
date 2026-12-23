@@ -11,7 +11,7 @@ from starlette.responses import JSONResponse
 from ..config import FieldOptions
 from ..errors import NotFound, ValidationError
 from ..relations import RelationAdapter
-from ..schema import Query
+from ..schema import Filter, Query
 
 
 class RelationViews:
@@ -24,7 +24,13 @@ class RelationViews:
         return {
             "label_configured": bool(labels),
             "label_field": visible.get(next(iter(labels))) if len(labels) == 1 else None,
+            "identity_fields": tuple(
+                field for field in target.schema.primary_keys if field.name in visible
+            ),
         }
+
+    def _related_identity(self, editor, record):
+        return " · ".join(field.format(record[field.name]) for field in editor["identity_fields"])
 
     def _related_label(self, editor, record):
         target = editor["target"]
@@ -33,15 +39,7 @@ class RelationViews:
         field = editor["label_field"]
         if field is not None and record.get(field.name) is not None:
             return field.format(record[field.name])[:200]
-        visible = {item.name for item in target.options.visible_fields(target.schema)}
-        return (
-            " · ".join(
-                item.format(record.get(item.name))
-                for item in target.schema.primary_keys
-                if item.name in visible
-            )[:200]
-            or target.label
-        )
+        return self._related_identity(editor, record)[:200] or target.label
 
     def _picker_projection(self, editor, names=()):
         field = editor["label_field"]
@@ -86,7 +84,8 @@ class RelationViews:
                 "Unknown relationship configuration: " + ", ".join(sorted(configured - names))
             )
         targets = {
-            (id(item.adapter), id(item.model)): item for item in (await self.resources()).values()
+            (id(item.adapter), id(item.model)): item
+            for item in (await self._request_resources(request)).values()
         }
         writable = resource.options.writable_fields(resource.schema, creating)
         source_visible = {item.name for item in resource.options.visible_fields(resource.schema)}
@@ -172,6 +171,9 @@ class RelationViews:
                     "choices": [
                         (key, self._related_label(editor, item)) for key, item in records.items()
                     ],
+                    "identities": {
+                        key: self._related_identity(editor, item) for key, item in records.items()
+                    },
                     "truncated": truncated,
                     "endpoint": self._url(
                         request, f"/models/{resource.slug}/relationships/{relation.name}/options"
@@ -259,11 +261,7 @@ class RelationViews:
                     {
                         "key": target.schema.record_key(row),
                         "label": self._related_label(editor, row),
-                        "identity": " · ".join(
-                            item.format(row[item.name])
-                            for item in target.schema.primary_keys
-                            if item.name in visible
-                        ),
+                        "identity": self._related_identity(editor, row),
                         "description": " · ".join(
                             visible[name].format(row.get(name))[:120]
                             for name in searchable
@@ -281,15 +279,71 @@ class RelationViews:
     async def _restore_relation_labels(self, editors):
         for editor in editors:
             known = dict(editor["choices"])
-            for token in editor["selected"][:1000]:
-                if token in known:
-                    continue
-                try:
-                    record = await self._record(editor["target"], token)
-                    known[token] = self._related_label(editor, record)
-                except NotFound:
-                    known[token] = self.gettext("Unavailable record")
+            missing = dict.fromkeys(
+                token for token in editor["selected"][:1000] if token not in known
+            )
+            if not missing:
+                continue
+            labels = await self._missing_relation_labels(editor, missing)
+            unavailable = self.gettext("Unavailable record")
+            for token in missing:
+                known[token], editor["identities"][token] = labels.get(token, (unavailable, ""))
             editor["choices"] = list(known.items())
+
+    async def _missing_relation_labels(self, editor, tokens):
+        target = editor["target"]
+        adapter = target.adapter
+        fields = target.schema.primary_keys
+        # Only the concrete adapter can opt in. A subclass, proxy or replacement
+        # reader may enforce extra record permissions in get() that list() lacks.
+        readers = type(adapter).__dict__.get("_batch_label_reads")
+        if (
+            len(tokens) == 1
+            or len(fields) != 1
+            or fields[0].kind not in {"integer", "string", "uuid"}
+            or not readers
+            or getattr(adapter.get, "__func__", None) is not readers[0]
+            or getattr(adapter.list, "__func__", None) is not readers[1]
+        ):
+            labels = {}
+            for token in tokens:
+                try:
+                    record = await self._record(target, token)
+                except NotFound:
+                    continue
+                labels[token] = (
+                    self._related_label(editor, record),
+                    self._related_identity(editor, record),
+                )
+            return labels
+
+        key_name = fields[0].name
+        keys = {}
+        for token in tokens:
+            try:
+                keys[token] = target.schema.parse_key(token)[key_name]
+            except NotFound:
+                continue
+        values = list(dict.fromkeys(keys.values()))
+        labels = {}
+        # Stay below the bind parameter limit of older SQLite builds.
+        for start in range(0, len(values), 500):
+            batch = values[start : start + 500]
+            result = await self._read(
+                target.adapter.list,
+                target.model,
+                Query(
+                    filters=(Filter(key_name, "in", tuple(batch)),),
+                    columns=self._picker_projection(editor),
+                    limit=len(batch),
+                ),
+            )
+            for record in result.records:
+                labels[record[key_name]] = (
+                    self._related_label(editor, record),
+                    self._related_identity(editor, record),
+                )
+        return {token: labels[key] for token, key in keys.items() if key in labels}
 
     def _relation_selections(self, editors, form):
         writable = {editor["relation"].name: editor for editor in editors if editor["editable"]}

@@ -1,3 +1,4 @@
 {% extends "quite_admin/base.html" %}
+{% block title %}{{ t('Database schema') }} · {{ title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url('/assets/schema-layout.css') }}">{% endblock %}
 {% block content %}{% include "quite_admin/_schema_content.html" %}{% endblock %}

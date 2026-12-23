@@ -6,6 +6,7 @@ import csv
 import io
 import re
 from collections.abc import Sequence
+from itertools import chain
 from xml.etree.ElementTree import Element, SubElement, tostring
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -25,17 +26,6 @@ _XML_INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff
 
 def _xlsx(headers: Sequence[str], rows: Sequence[Sequence[str | None]]) -> bytes:
     ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    root = Element("worksheet", xmlns=ns)
-    cols = SubElement(root, "cols")
-    SubElement(cols, "col", min="1", max=str(len(headers)), width="24", customWidth="1")
-    data = SubElement(root, "sheetData")
-    for values in (headers, *rows):
-        row = SubElement(data, "row")
-        for value in values:
-            cell = SubElement(row, "c", t="inlineStr")
-            text = SubElement(SubElement(cell, "is"), "t", {"xml:space": "preserve"})
-            text.text = _XML_INVALID.sub("", value or "")
-    xml = tostring(root, encoding="utf-8", xml_declaration=True)
     output = io.BytesIO()
     relns = "http://schemas.openxmlformats.org/package/2006/relationships"
     docrel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -84,7 +74,24 @@ def _xlsx(headers: Sequence[str], rows: Sequence[Sequence[str | None]]) -> bytes
             '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/>'
             "</cellStyles></styleSheet>",
         )
-        archive.writestr("xl/worksheets/sheet1.xml", xml)
+        # Compress one row at a time. A full XML tree costs several objects per cell.
+        with archive.open("xl/worksheets/sheet1.xml", "w") as sheet:
+            sheet.write(
+                (
+                    '<?xml version="1.0" encoding="utf-8"?>'
+                    f'<worksheet xmlns="{ns}">'
+                    f'<cols><col min="1" max="{len(headers)}" width="24" customWidth="1"/></cols>'
+                    "<sheetData>"
+                ).encode()
+            )
+            for values in chain((headers,), rows):
+                row = Element("row")
+                for value in values:
+                    cell = SubElement(row, "c", t="inlineStr")
+                    text = SubElement(SubElement(cell, "is"), "t", {"xml:space": "preserve"})
+                    text.text = _XML_INVALID.sub("", value or "")
+                sheet.write(tostring(row, encoding="utf-8"))
+            sheet.write(b"</sheetData></worksheet>")
     return output.getvalue()
 
 
@@ -92,18 +99,22 @@ def download(slug: str, format: str, headers: list[str], rows: list[list[str | N
     """All values are text to preserve Decimal, UUID and large integer precision."""
     # Check before rendering; XLSX has a per-cell text limit of 32767 UTF-16 units.
     if (
-        sum(len((value or "").encode("utf-8")) for row in [headers, *rows] for value in row)
+        sum(len((value or "").encode("utf-8")) for row in chain((headers,), rows) for value in row)
         > MAX_BYTES
     ):
         raise HTTPException(413, "Export is too large. Narrow the filters.")
     if format == "xlsx":
-        if any(len((v or "").encode("utf-16-le")) > 65534 for row in [headers, *rows] for v in row):
+        if any(
+            len((v or "").encode("utf-16-le")) > 65534
+            for row in chain((headers,), rows)
+            for v in row
+        ):
             raise HTTPException(413, "A cell exceeds the XLSX text limit. Choose CSV.")
         content = _xlsx(headers, rows)
     elif format == "csv":
         output = io.StringIO(newline="")
         writer = csv.writer(output)
-        for row in [headers, *rows]:
+        for row in chain((headers,), rows):
             writer.writerow(
                 "'" + value
                 if value

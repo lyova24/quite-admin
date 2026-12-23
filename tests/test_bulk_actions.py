@@ -147,6 +147,12 @@ async def test_bulk_only_actions_coexist_with_record_actions(bulk_client, web_ad
     )
     assert "Succeeded: 1" in result.text
     assert (await adapter.get(model, {"id": row["id"]}))["count"] == 0
+    history = await bulk_client.get("/admin/history?action=action:reset")
+    assert history.status_code == 200
+    assert "<h3>Custom action: Reset selected counters</h3>" in history.text
+    assert 'value="action:reset" selected>Custom action: Reset selected counters</option>' in (
+        history.text
+    )
     # Removing a configured command also invalidates a previously signed selection.
     row = await adapter.get(model, {"id": row["id"]})
     preview = await selection(bulk_client, adapter, model, [row], "action:reset")

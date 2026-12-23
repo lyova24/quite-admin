@@ -5,6 +5,7 @@ import {renderValue, valueModel} from './values.mjs';
 import {bulkCommands, bulkPanel, bulkPage, runBulk, runRecordAction} from './actions.mjs';
 
 const seed = await (await fetch("./seed.json")).json();
+const demoTitle = document.title;
 const read = (kind, key) => {
   try {
     return window[kind].getItem(key);
@@ -92,6 +93,10 @@ function relationLabel(relation, row) {
   return String(row.values[relation.labelField] ?? store.label(relation.target,row));
 }
 
+function relationIdentity(keys, row) {
+  return keys.map(field => row.values[field.name]).join(' · ');
+}
+
 function relationOptions(relation, term, page) {
   const target = store.collection(relation.target);
   const searchFields = [...new Set([...(target.searchFields ?? target.fields.filter(field => field.kind === 'string').map(field => field.name)), relation.labelField].filter(Boolean))];
@@ -102,7 +107,7 @@ function relationOptions(relation, term, page) {
     || keys.length === 1 && row.values[keys[0].name] === term
     || objectKey && typeof objectKey === 'object' && keys.length && keys.every(field => String(objectKey[field.name]) === row.values[field.name]));
   return {items:rows.slice((page - 1) * 25,page * 25).map(row => ({key:row.key,label:relationLabel(relation,row),
-    identity:keys.map(field => row.values[field.name]).join(' · '),
+    identity:relationIdentity(keys, row),
     description:searchFields.map(name => row.values[name]).filter(Boolean).join(' · ')})), total:rows.length,has_next:page * 25 < rows.length};
 }
 
@@ -198,7 +203,13 @@ function recordPage(slug, key) {
     const selected = row.links[relation.name] || [], multiple = ["one_to_many", "many_to_many"].includes(relation.kind);
     if (!editable || relation.readonly || c.readonlyRelations?.includes(relation.name))
       return `<div class="form-field wide is-readonly"><label>${e(relation.label)} <span class="field-tag">${e(t("Read only"))}</span></label><div class="readonly-value">${selected.map(key => `<a href="${href(relation.target,key)}">${e(store.label(relation.target,store.record(relation.target,key)))}</a>`).join(", ") || "—"}</div></div>`;
-    return `<div class="form-field wide"><label for="relation-${e(relation.name)}">${e(relation.label)}</label><div class="relation-picker" data-relation-picker data-endpoint="./" data-relation="${e(relation.name)}" data-messages="${e(JSON.stringify(pickerMessages))}"><select class="picker-native" id="relation-${e(relation.name)}" name="__relation__${e(relation.name)}" aria-describedby="relation-help-${e(relation.name)}" ${multiple ? `multiple size="6"` : ""}>${multiple ? "" : '<option value="">—</option>'}${store.collection(relation.target).records.map((other) => `<option value="${e(other.key)}" ${selected.includes(other.key) ? "selected" : ""}>${e(relationLabel(relation,other))}</option>`).join("")}</select></div><p class="field-help" id="relation-help-${e(relation.name)}">${e(t(multiple ? "Select one or more related records." : "Select one related record."))}</p></div>`;
+    const target = store.collection(relation.target);
+    const keys = target.fields.filter(field => field.primaryKey);
+    const options = target.records.map(other => {
+      const identity = relationIdentity(keys, other);
+      return `<option value="${e(other.key)}" data-identity="${e(identity)}" ${selected.includes(other.key) ? "selected" : ""}>${e(relationLabel(relation, other))}</option>`;
+    }).join("");
+    return `<div class="form-field wide"><label for="relation-${e(relation.name)}">${e(relation.label)}</label><div class="relation-picker" data-relation-picker data-endpoint="./" data-relation="${e(relation.name)}" data-messages="${e(JSON.stringify(pickerMessages))}"><select class="picker-native" id="relation-${e(relation.name)}" name="__relation__${e(relation.name)}" aria-describedby="relation-help-${e(relation.name)}" ${multiple ? `multiple size="6"` : ""}>${multiple ? "" : '<option value="">—</option>'}${options}</select></div><p class="field-help" id="relation-help-${e(relation.name)}">${e(t(multiple ? "Select one or more related records." : "Select one related record."))}</p></div>`;
   }).join("");
   return `<div class="record-editor"><a class="back-link" href="${href(slug)}">← ${e(c.label)}</a><div class="page-heading record-heading"><div><p class="eyebrow">${e(c.label)}</p><h1>${e(creating ? t("Create record") : store.label(slug, row))}</h1></div>${creating || c.canDelete === false ? "" : button(href(slug, key, "/delete"), "Delete record", "danger-outline")}</div><form id="demo-record" class="panel record-form">${creating ? "" : `<input type="hidden" name="__revision" value="${e(store.revision(slug, key))}">`}<div class="alert" role="alert" id="form-error" hidden></div><button id="demo-reload" class="button secondary conflict-reload" type="button" hidden>${e(t("Reload record"))}</button>${groups.map(([heading, fields], index) => section(heading, fields.map(renderField).join(""), `section-${index}`)).join("")}${section("Relationships", relations, "section-relations")}${section("Read-only fields", fields.filter(f => !writable.includes(f.name)).map(renderField).join(""), "section-readonly")}<div class="form-footer"><div class="button-group">${button(href(slug), editable ? "Cancel" : "Back")}${editable ? `<button class="button primary">${e(t(creating ? "Create record" : "Save changes"))}</button>` : ""}</div></div></form>${!creating && editable && c.actions?.length ? `<section class="record-actions"><h2>${e(t("Actions"))}</h2><div class="button-group">${c.actions.map(action => `<form data-demo-action="${e(action.slug)}" data-revision="${e(store.revision(slug,key))}"><button class="button secondary" type="submit">${e(t(action.label))}</button></form>`).join("")}</div></section>` : ""}</div>`;
 }
@@ -282,14 +293,13 @@ function initActivity(query) {
   const day = form.elements.date.value, from = form.elements.date_from.value, to = form.elements.date_to.value;
   const dateLabel = value=>value.split('-').reverse().join('.');
   period.querySelector('[data-period-label]').textContent = form.elements.date_mode.value==='day' ? dateLabel(day) : form.elements.date_mode.value==='range'&&(from||to) ? from&&to?dateLabel(from)+' → '+dateLabel(to):t(from?'From {date}':'To {date}',{date:dateLabel(from||to)}) : t('Any date');
-  form.navigate = params => {params.delete('page');location.hash='#/history?'+params;};
+  form.navigate = params => {location.hash='#/history?'+params;};
   form.loadOptions = async (field,{search,page}) => {
     const rows = field.choices.filter(([value,label])=>(value+' '+label).toLowerCase().includes(search.toLowerCase()));
     return {items:rows.slice((page-1)*25,page*25).map(([key,label])=>({key,label,identity:field.id==='subject'?key:''})),has_next:page*25<rows.length};
   };
   cleanupHistory = window.quiteAdminEnhanceHistory(document);
   window.QuiteAdmin.initFilters();
-  form.addEventListener('submit',event=>{event.preventDefault();form.navigate(new URLSearchParams(new FormData(form)));});
 }
 let trackedRoute;
 function trackRoute() {
@@ -321,15 +331,24 @@ function render() {
     query = new URLSearchParams(route[1] || "");
   document.body.classList.toggle("listing-page",loggedIn&&parts[0]==="models"&&!parts[2]);
   document.body.classList.toggle("schema-page",loggedIn&&parts[0]==="schema");
-  let slug, key, content;
+  let slug, key, content, section = t("Home");
   try {
-    if (!loggedIn) content = login();
-    else if (parts[0] === "bulk") {
+    if (!loggedIn) {
+      section = t("Sign in");
+      content = login();
+    } else if (parts[0] === "bulk") {
       slug = parts[1];
+      section = t(bulkResults && pendingBulk?.slug === slug ? "Bulk action results" : "Confirm bulk action")
+        + " · " + store.collection(slug).label;
       content = shell(bulkPage(pendingBulk?.slug === slug ? pendingBulk : null, bulkResults, {t,e}), slug);
     } else if (parts[0] === "models") {
       slug = parts[1];
       key = parts[2];
+      section = store.collection(slug).label;
+      if (key) {
+        const action = parts[3] === "delete" ? "Delete record" : key === "new" ? "Create record" : "Record";
+        section = t(action) + " · " + section;
+      }
       content = shell(
         key
           ? parts[3] === "delete"
@@ -339,12 +358,18 @@ function render() {
         slug,
         key,
       );
-    } else if (parts[0] === "history") content = shell(activityPage({store,seed,language,t,e,href,query}));
-    else if (parts[0] === "schema") content = shell(seed.schemaPages[language]);
-    else content = shell(dashboard());
+    } else if (parts[0] === "history") {
+      section = t("Activity history");
+      content = shell(activityPage({store,seed,language,t,e,href,query}));
+    } else if (parts[0] === "schema") {
+      section = t("Database schema");
+      content = shell(seed.schemaPages[language]);
+    } else content = shell(dashboard());
   } catch (error) {
+    section = t("Not Found");
     content = shell(`<h1>${e(t("Not Found"))}</h1>${button("#/", "Home")}`);
   }
+  document.title = section + " · " + demoTitle;
   document.querySelectorAll("[data-schema-workspace]").forEach((root) => root.schemaCleanup?.());
   cleanupInline?.(); cleanupHistory?.(); cleanupListing?.(); cleanupFields?.();
   const previousShell = document.querySelector('[data-admin-shell]');

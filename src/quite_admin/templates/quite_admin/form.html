@@ -1,4 +1,5 @@
 {% extends "quite_admin/base.html" %}
+{% block title %}{{ t('Create record' if creating else 'Record') }} · {{ resource.label }} · {{ title }}{% endblock %}
 {% from "quite_admin/_ui.html" import csrf_input with context %}
 {% block content %}
 <div data-form-messages hidden data-messages='{{ form_messages|tojson }}'></div>
@@ -36,7 +37,10 @@
     <div class="relation-picker" data-relation-picker data-endpoint="{{ editor.endpoint }}" data-messages='{{ picker_messages|tojson }}'>
     <select class="picker-native" id="relation-{{ relation.name }}" name="__relation__{{ relation.name }}"{{ field_attributes(relation_descriptions, errors.get('__relation__' ~ relation.name)) }} {% if editor.multiple %}multiple size="6"{% endif %}>
       {% if not editor.multiple %}<option value="">— {{ t('None') }} —</option>{% endif %}
-      {% for key, label in editor.choices %}<option value="{{ key }}" {% if key in editor.selected %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      {% for key, label in editor.choices %}
+      {% set option_identity = editor.identities.get(key) %}
+      <option value="{{ key }}"{% if key in editor.selected %} selected{% endif %}{% if option_identity %} data-identity="{{ option_identity }}"{% if option_identity != label and editor.label_counts[label] > 1 %} label="{{ label }} · {{ option_identity }}"{% endif %}{% endif %}>{{ label }}</option>
+      {% endfor %}
     </select>
     <p class="field-help picker-native">{{ t('Enable JavaScript to search all related records.') }}</p>
     </div>

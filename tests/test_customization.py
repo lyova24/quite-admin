@@ -32,7 +32,10 @@ async def test_localized_crud_and_theme_with_nested_mounts(auth, web_backend, fr
             border="#334155",
         ),
     )
-    russian.register(model, options=ModelOptions(readonly_fields=("count",), exclude=("internal",)))
+    russian.register(
+        model,
+        options=ModelOptions(label="Товары", readonly_fields=("count",), exclude=("internal",)),
+    )
     english = Admin(
         auth=auth,
         secret_key="e" * 32,
@@ -94,12 +97,18 @@ async def test_localized_crud_and_theme_with_nested_mounts(auth, web_backend, fr
         assert "Неверное имя пользователя или пароль." in bad.text
         await login(client, prefix)
         dashboard = await client.get(prefix + "/")
+        assert "<title>Главная · Управление магазином</title>" in dashboard.text
+        schema = await client.get(prefix + "/schema")
+        assert "<title>Схема БД · Управление магазином</title>" in schema.text
+        history = await client.get(prefix + "/history")
+        assert "<title>История действий · Управление магазином</title>" in history.text
         assert "Доступно таблиц: 1" in dashboard.text
         assert "Управление магазином" in dashboard.text
         assert "Товары и заказы в одном месте." in dashboard.text
         assert "Найти таблицу" in dashboard.text
 
         form = await client.get(prefix + "/models/items/new")
+        assert "<title>Создать запись · Товары · Управление магазином</title>" in form.text
         assert "Создать запись" in form.text
         assert "Только чтение" in form.text
         assert "Поля записи" in form.text
@@ -123,11 +132,13 @@ async def test_localized_crud_and_theme_with_nested_mounts(auth, web_backend, fr
         assert created.status_code == 303, created.text
         detail_url = created.headers["location"]
         detail = await client.get(detail_url)
+        assert "<title>Запись · Товары · Управление магазином</title>" in detail.text
         assert "Сохранить изменения" in detail.text
         assert "Search" in detail.text  # Application values do not pass through the catalog.
         assert 'name="note" value=""' in detail.text
         assert ">Да<" in detail.text
         listing = await client.get(prefix + "/models/items/")
+        assert "<title>Товары · Управление магазином</title>" in listing.text
         assert "1 запись" in listing.text
         assert "Поиск записей…" in listing.text
         conflict = await client.post(prefix + "/models/items/new", data=data)
@@ -152,11 +163,13 @@ async def test_localized_crud_and_theme_with_nested_mounts(auth, web_backend, fr
         assert denied.status_code == 403
         assert "Недействительный CSRF-токен." in denied.text
         confirmation = await client.get(detail_url + "/delete")
+        assert "<title>Удалить запись · Товары · Управление магазином</title>" in confirmation.text
         assert "Удалить эту запись?" in confirmation.text
         deleted = await client.post(detail_url + "/delete", data={"__csrf": csrf(confirmation)})
         assert deleted.status_code == 303
         missing = await client.get(detail_url)
         assert missing.status_code == 404
+        assert "<title>404 · Управление магазином</title>" in missing.text
         assert "Запись не найдена." in missing.text
         assert "0 записей" in (await client.get(prefix + "/models/items/")).text
 
@@ -195,6 +208,7 @@ async def test_branding_and_custom_page_context_are_escaped_and_inherited(auth, 
         await login(client, "")
         page = await client.get("/pages/report")
         assert page.status_code == 200
+        assert "<title>Мой отчёт · &lt;script&gt;" in page.text
         assert "Мой отчёт" in page.text and ">Найти<" in page.text
         assert ">запись<" in page.text and "ru #aabbcc" in page.text
         assert '<html lang="ru">' in page.text
@@ -252,6 +266,7 @@ async def test_custom_logo_is_served_safely_under_a_proxy_prefix(auth, tmp_path,
         logo = await client.get("/proxy/control/logo?path=pyproject.toml")
         assert logo.status_code == 200 and logo.text == image.read_text()
         assert logo.headers["content-type"] == "image/svg+xml"
+        assert logo.headers["cache-control"] == "no-store"
         assert logo.headers["x-content-type-options"] == "nosniff"
         assert "script-src 'none'" in logo.headers["content-security-policy"]
 

@@ -35,6 +35,7 @@ from tests.test_filters import (
     test_repeated_conditions_are_independent_and_survive_export,
     test_text_membership_empty_filters_compose_with_search_and_export,
 )
+from tests.test_relation_labels import test_form_restores_selected_labels_in_projected_batches
 from tests.test_relations import (
     test_checked_relationship_changes_are_atomic,
     test_create_with_forward_and_collection_relationships,

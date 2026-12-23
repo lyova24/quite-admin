@@ -122,6 +122,11 @@ included in this release.
 
 ## Activity history
 
+The action filter lists record and bulk commands. When several tables reuse a command
+slug, the filter shows their labels with table names. Choose a table to narrow the list.
+Each event uses the label for its own table. Selecting **All actions** and then changing
+the period keeps all permitted actions in view.
+
 Follow the [interface tour](interface-tour.md) to filter a user's actions, inspect a field
 comparison and switch between Journal/Table. The [browser demo](browser-demo.md) shows
 fictional sample events and your local edits; the ASGI example exercises the durable store.

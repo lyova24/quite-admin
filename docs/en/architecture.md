@@ -26,6 +26,11 @@ implement an adapter around your application service.
 
 ## Contracts
 
+Within one HTTP request, the admin shares a single successful table discovery result
+across the list, related fields, exports and navigation. Each access still checks
+permissions. A new request resolves the metadata again, subject to the adapter's own
+reflection cache.
+
 - `ModelSchema`: table name, scalar fields and one or more primary keys.
 - `Field`: type, nullable/default/generated/read-only flags, choices and foreign-key metadata.
 - `ModelOptions`: ORM-independent display and write policy.

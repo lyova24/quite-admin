@@ -92,3 +92,22 @@ async def test_listing_edit_button_contains_only_the_pencil(web_admin, web_backe
         assert "data-cell-value" not in button and "Open this record" not in button
         assert cell.index("data-cell-value") < cell.index("cell-edit")
         assert 'class="record-row-link"' in page.text
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_listing_omits_disabled_search_but_keeps_filter_controls(web_admin, framework):
+    from litestar import Litestar
+
+    web_admin.configure("items", options=ModelOptions(search_fields=(), filter_fields=("name",)))
+    host = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(web_admin, "mount_" + framework)(host)
+    async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+        await login(client)
+        page = await client.get("/admin/models/items/?sort=name&limit=5")
+        assert page.status_code == 200
+        toolbar = page.text.split('class="list-query-form"')[1].split("</form>")[0]
+        assert 'role="search"' not in toolbar
+        assert 'name="q"' not in toolbar
+        assert 'name="limit" value="5"' in toolbar
+        assert 'name="sort" value="name"' in toolbar
+        assert "data-filter-add" in toolbar

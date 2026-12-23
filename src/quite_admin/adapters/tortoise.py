@@ -173,6 +173,9 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
         item = await model.get_or_none(**key)
         return self._record(model, item) if item is not None else None
 
+    # These exact readers share the same record visibility for picker label lookups.
+    _batch_label_reads = (get, list)
+
     async def _write(
         self,
         model: type,

@@ -25,6 +25,10 @@ require the optional `RelationAdapter` and `BatchRelationAdapter` contracts.
 
 ## Formats and safety
 
+The XLSX writer compresses one worksheet row at a time to limit memory use.
+The server still checks the entire file before starting the download. If the file
+exceeds a limit, narrow the list with a filter and try again.
+
 - CSV: UTF-8 with BOM, comma-separated and quoted with embedded newlines. Spreadsheet
   formula prefixes are escaped with an apostrophe. Import with UTF-8 and comma separator
   if the spreadsheet's locale expects a different delimiter.

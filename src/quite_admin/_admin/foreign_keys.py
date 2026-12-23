@@ -13,7 +13,7 @@ class ForeignKeyViews:
         fields = [item for item in columns if item.foreign_key]
         if not fields or not records:
             return {}
-        resources = tuple((await self.resources()).values())
+        resources = tuple((await self._request_resources(request)).values())
         describe = getattr(resource.adapter, "schema_relations", None) or getattr(
             resource.adapter, "relations", None
         )

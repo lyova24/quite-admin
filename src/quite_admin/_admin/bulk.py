@@ -60,7 +60,7 @@ class BulkViews:
 
     async def _bulk(self, request):
         await self._identity(request)
-        resource = (await self.resources()).get(request.path_params["slug"])
+        resource = (await self._request_resources(request)).get(request.path_params["slug"])
         if resource is None:
             raise NotFound("Table not found.")
         form = await self._form(request, multi_fields=frozenset({"keys"}))

@@ -1,4 +1,5 @@
 {% extends "quite_admin/base.html" %}
+{% block title %}{{ t('Activity history') }} · {{ title }}{% endblock %}
 {% from "quite_admin/_filter_controls.html" import add_filter_button, condition_chips with context %}
 {% macro change_value(text, present, truncated, kind) %}
   {% if not present %}<span class="change-empty">{{ t('Not present') }}</span>
@@ -8,7 +9,7 @@
   {% else %}<pre class="change-value">{{ text }}</pre>{% endif %}
   {% if truncated %}<small class="change-truncated">{{ t('Value truncated') }}</small>{% endif %}
 {% endmacro %}
-{% macro action_label(event) %}{% if event.action.startswith('action:') %}{{ history_actions.get(event.action, t('Custom action') ~ ': ' ~ event.action[7:]) }}{% else %}{{ t(history_actions.get(event.action, event.action)) }}{% endif %}{% endmacro %}
+{% macro action_label(event) %}{% if event.action.startswith('action:') %}{{ t('Custom action') }}: {{ history_custom_actions.get(event.action, {}).get(event.collection, event.action[7:]) }}{% else %}{{ t(history_actions.get(event.action, event.action)) }}{% endif %}{% endmacro %}
 {% macro record_reference(item) %}{% if item.record_label %}{% if item.record_url %}<a class="activity-record" href="{{ item.record_url }}" title="{{ item.record_label }}">#{{ item.record_label }} ↗</a>{% else %}<span class="activity-record" title="{{ item.record_label }}">#{{ item.record_label }}</span>{% endif %}{% endif %}{% endmacro %}
 {% macro event_changes(item, expanded=false) %}
   {% set event = item.event %}

@@ -265,6 +265,9 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
 
         return await self._run(operation)
 
+    # These exact readers share the same record visibility for picker label lookups.
+    _batch_label_reads = (get, list)
+
     async def create(self, model: Table, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)
 

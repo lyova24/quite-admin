@@ -1,8 +1,10 @@
 {% extends "quite_admin/base.html" %}
+{% set heading = t('Bulk action results') if results is not none else t('Confirm bulk action') %}
+{% block title %}{{ heading }} · {{ resource.label }} · {{ title }}{% endblock %}
 {% from "quite_admin/_ui.html" import csrf_input with context %}
 {% block content %}
 <a class="back-link" href="{{ back_url }}">← {{ resource.label }}</a>
-<div class="page-heading"><h1>{{ t('Bulk action results') if results is not none else t('Confirm bulk action') }}</h1></div>
+<div class="page-heading"><h1>{{ heading }}</h1></div>
 {% if results is not none %}
 <p role="status">{{ t('Succeeded: {count}', count=succeeded) }} · {{ t('Failed: {count}', count=failed) }}</p>
 <div class="table-scroll"><table><thead><tr><th scope="col">{{ t('Record') }}</th><th scope="col">{{ t('Result') }}</th></tr></thead><tbody>

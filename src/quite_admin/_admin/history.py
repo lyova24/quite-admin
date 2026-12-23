@@ -145,7 +145,7 @@ class HistoryViews:
             raise HTTPException(403, "You do not have permission to view this page.")
         return {
             slug: resource
-            for slug, resource in (await self.resources()).items()
+            for slug, resource in (await self._request_resources(request)).items()
             if await self._allowed(request, resource, "list")
             and await self._allowed(request, resource, "view")
         }
@@ -177,11 +177,6 @@ class HistoryViews:
             "login": "Sign in",
             "logout": "Sign out",
         }
-        for resource in resources.values():
-            for action in resource.options.actions:
-                actions["action:" + action.slug] = (
-                    self.gettext("Custom action") + ": " + action.label
-                )
         params = request.query_params
         names = (
             "subject",
@@ -198,6 +193,23 @@ class HistoryViews:
         if any(len(params.getlist(name)) > 1 for name in names):
             raise HTTPException(400, "Invalid history filters.")
         subject, collection, action, outcome = (params.get(name, "") for name in names[:4])
+        # The stored action code is shared across tables. Resolve each event against
+        # its own table, while a global filter must describe every matching action.
+        custom_actions = {}
+        for slug, resource in resources.items():
+            if collection and collection != slug:
+                continue
+            for command in (*resource.options.actions, *resource.options.bulk_actions):
+                custom_actions.setdefault("action:" + command.slug, {})[slug] = command.label
+        for code, labels in custom_actions.items():
+            label = (
+                next(iter(labels.values()))
+                if len(labels) == 1
+                else " / ".join(
+                    f"{text} ({resources[slug].label})" for slug, text in labels.items()
+                )
+            )
+            actions[code] = self.gettext("Custom action") + ": " + label
         history_view = params.get("view", "journal")
         date_from, date_to = params.get("date_from", ""), params.get("date_to", "")
         day = params.get("date", "")
@@ -378,6 +390,7 @@ class HistoryViews:
                 "date_mode": date_mode,
                 "date": day if date_mode == "day" else "",
             },
+            history_custom_actions=custom_actions,
             history_actions={
                 name: label
                 for name, label in actions.items()

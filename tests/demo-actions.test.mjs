@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Store} from '../demo/store.mjs';
 import {bulkCommands, runBulk, runRecordAction} from '../demo/actions.mjs';
-import {filterActivity} from '../demo/activity.mjs';
+import {activityPage, filterActivity} from '../demo/activity.mjs';
+import {escapeHTML} from '../demo/values.mjs';
 const seed = JSON.parse(await readFile(new URL('../build/docs/demo/seed.json',import.meta.url)));
 
 test('showcase actions persist allowed effects and reject stale or unknown commands', () => {
@@ -34,4 +35,24 @@ test('bulk commands process only selected keys and preserve successful results o
   const deletion = runBulk(store,{...pending,action:'delete'});
   assert.deepEqual(deletion.map(result=>result.success),[false,false]);
   assert.ok(store.record('products',rows[0].key));
+});
+
+test('history resolves identical command codes per table in both views', () => {
+  const store = new Store(seed);
+  store.collection('products').bulkActions = [{slug:'reset', label:'Reset price'}];
+  store.collection('orders').actions = [{slug:'reset', label:'Reset order'}];
+  store.log('products', 'action:reset');
+  store.log('orders', 'action:reset');
+  const render = params => activityPage({
+    store, seed, language:'en', t:value=>value, e:escapeHTML, href:()=>'', query:new URLSearchParams(params),
+  });
+  for (const view of ['journal', 'table']) {
+    const html = render({view, action:'action:reset'});
+    const content = html.split('</form>').at(-1);
+    assert.ok(content.includes('>Custom action: Reset price<'));
+    assert.ok(content.includes('>Custom action: Reset order<'));
+    const scoped = render({view, action:'action:reset', collection:'products'});
+    assert.ok(scoped.includes('Custom action: Reset price'));
+    assert.ok(!scoped.includes('Reset order'));
+  }
 });

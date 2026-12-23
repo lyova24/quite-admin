@@ -1,4 +1,5 @@
 {% extends "quite_admin/base.html" %}
+{% block title %}{{ t('Home') }} · {{ title }}{% endblock %}
 {% block head %}{{ super() }}<link rel="stylesheet" href="{{ url('/assets/dashboard.css') }}">{% endblock %}
 {% block topbar_visibility %} hidden{% endblock %}
 {% block content %}

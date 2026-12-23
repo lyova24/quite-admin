@@ -240,6 +240,9 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
 
         return await self._run(operation, read=True)
 
+    # These exact readers share the same record visibility for picker label lookups.
+    _batch_label_reads = (get, list)
+
     async def create(self, model: type, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)
 

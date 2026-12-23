@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.2 — 2026-12-23
+
+- Discover tables once per HTTP request. Keep permission checks independent and refresh metadata on the next request.
+- Restore missing relationship labels in batches after validation errors on built-in adapters with simple keys. Preserve custom record readers and distinguish selected records using only visible key fields.
+- Write XLSX worksheet XML one row at a time to reduce peak memory. Keep the existing export limits and complete-file checks.
+- Revalidate built-in scripts, stylesheets and the logo by content with ETags. Keep their URLs stable, omit cookies on cacheable responses and keep private pages, data and downloads under `no-store`.
+- Include bulk commands in activity history labels and filters. Distinguish shared action names by table and preserve the choice of all actions when changing dates.
+- Keep bulk actions on screen on narrow devices. Give browser tabs a page or table title, hide unavailable search controls and allow malformed multi-value filters to be corrected or removed.
+
 ## 0.9.1 — 2026-12-23
 
 - Preserve unchanged many-to-many links and their dependent rows in SQL reflection and GINO. Reject conflicting shared key columns before a selection can change another owner's links. The whole save rolls back on conflict.

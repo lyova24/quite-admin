@@ -41,6 +41,7 @@ from tests.test_read_limits import (
     test_admin_limits_queued_reads_and_releases_slots_after_timeouts,
     test_delegating_adapter_keeps_native_windows_without_bypassing_read_policies,
 )
+from tests.test_relation_labels import test_form_restores_selected_labels_in_projected_batches
 from tests.test_relations import (
     test_checked_relationship_changes_are_atomic,
     test_create_with_forward_and_collection_relationships,

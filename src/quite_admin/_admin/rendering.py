@@ -11,7 +11,7 @@ from starlette.responses import Response
 import quite_admin
 
 from .._display import display_kind, display_value
-from .assets import script_integrity, script_names
+from .assets import asset_integrity, script_names
 from .web import STATIC_DIR, TEMPLATE_API_VERSION
 
 
@@ -68,7 +68,7 @@ class Rendering:
             return None
         if parsed.scheme or parsed.netloc or parsed.fragment:
             return None
-        for resource in (await self.resources()).values():
+        for resource in (await self._request_resources(request)).values():
             if parsed.path == self._url(request, f"/models/{resource.slug}/"):
                 if await self._allowed(request, resource, "list"):
                     return target, resource.label
@@ -91,9 +91,10 @@ class Rendering:
         # not repeat that read or invoke navigation callbacks against the same DB.
         load_navigation = identity is not None and status != 504
         if load_navigation:
+            available = await self._request_resources(request)
             resources = [
                 resource
-                for resource in (await self.resources()).values()
+                for resource in available.values()
                 if await self._allowed(request, resource, "list")
             ]
             pages = [
@@ -121,7 +122,7 @@ class Rendering:
         scripts = [
             {
                 "url": self._url(request, "/assets/" + name),
-                "integrity": script_integrity(STATIC_DIR / name),
+                "integrity": asset_integrity(STATIC_DIR / name),
             }
             for name in script_names(trusted_scripts)
         ]

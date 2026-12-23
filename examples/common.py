@@ -127,7 +127,9 @@ def make_demo():
     admin.register(CustomerProfile, options=ModelOptions(group="Sales"))
     admin.register(
         Order,
-        options=ModelOptions(group="Sales", readonly_fields=("created_at",), pagination="cursor"),
+        options=ModelOptions(
+            group="Sales", record_label="id", readonly_fields=("created_at",), pagination="cursor"
+        ),
     )
     admin.register(Tag, options=ModelOptions(group="Catalog"))
 

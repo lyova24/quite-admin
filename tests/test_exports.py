@@ -130,3 +130,32 @@ def test_export_size_limits_and_csv_formula_escaping(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         exports.download("items", "csv", ["name"], [["too long"]])
     assert exc.value.status_code == 413
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_xlsx_preserves_multiple_rows_and_checks_finished_archive(
+    web_admin, web_backend, framework, monkeypatch
+):
+    adapter, model = web_backend
+    await adapter.create(model, {"name": "  A & <B>  ", "note": "Пример\n🙂\x01"})
+    await adapter.create(model, {"name": "=1+2", "note": None})
+    app = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(web_admin, "mount_" + framework)(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login(client)
+        url = "/admin/models/items/?columns=name&columns=note&export=xlsx"
+        response = await client.get(url)
+        assert response.status_code == 200
+        with ZipFile(io.BytesIO(response.content)) as archive:
+            sheet = fromstring(archive.read("xl/worksheets/sheet1.xml"))
+        ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+        assert not sheet.findall(".//s:f", ns)
+        assert [
+            [cell.text for cell in row.findall("s:c/s:is/s:t", ns)]
+            for row in sheet.findall("s:sheetData/s:row", ns)
+        ] == [["name", "note"], ["  A & <B>  ", "Пример\n🙂"], ["=1+2", None]]
+        # All values fit into this budget, but the complete ZIP exceeds it.
+        monkeypatch.setattr(exports, "MAX_BYTES", 512)
+        rejected = await client.get(url)
+        assert rejected.status_code == 413
+        assert "content-disposition" not in rejected.headers

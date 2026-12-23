@@ -1,4 +1,5 @@
 {% extends "quite_admin/base.html" %}
+{% block title %}{{ resource.label }} · {{ title }}{% endblock %}
 {% from "quite_admin/_icons.html" import export_icon, bulk_icon %}
 {% from "quite_admin/_filter_controls.html" import add_filter_button, condition_chips with context %}
 {% from "quite_admin/_ui.html" import empty_state, page_links with context %}
@@ -11,7 +12,14 @@
 <section class="record-list" data-list-return="{{ return_to }}">
   <div class="list-tools">
   <form method="get" class="list-query-form"{% if filter_descriptors %} data-filter-builder data-fields='{{ filter_descriptors|tojson }}' data-conditions='{{ active_filters|tojson }}' data-messages='{{ filter_messages|tojson }}' data-errors='{{ filter_errors_json|tojson }}'{% endif %}>
-  <div class="toolbar list-toolbar"><div class="search-form" role="search"><label class="sr-only" for="search">{{ t('Search records') }}</label><input id="search" name="q" placeholder="{{ t('Search records…') }}" value="{{ query.search }}"><input type="hidden" name="limit" value="{{ limit }}">{% if query.order_by %}<input type="hidden" name="sort" value="{{ query.order_by }}"><input type="hidden" name="direction" value="{{ 'desc' if query.descending else 'asc' }}">{% endif %}</div>{% if filter_descriptors %}{{ add_filter_button() }}{% endif %}</div>
+  <div class="toolbar list-toolbar">
+    {% if query.search_fields %}
+    <div class="search-form" role="search"><label class="sr-only" for="search">{{ t('Search records') }}</label><input id="search" name="q" placeholder="{{ t('Search records…') }}" value="{{ query.search }}"></div>
+    {% endif %}
+    <input type="hidden" name="limit" value="{{ limit }}">
+    {% if query.order_by %}<input type="hidden" name="sort" value="{{ query.order_by }}"><input type="hidden" name="direction" value="{{ 'desc' if query.descending else 'asc' }}">{% endif %}
+    {% if filter_descriptors %}{{ add_filter_button() }}{% endif %}
+  </div>
   {% if filter_fields or relation_filters %}{% include 'quite_admin/filters.html' %}{% endif %}
   </form>
   <div class="list-actions">

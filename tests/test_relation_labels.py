@@ -30,6 +30,8 @@ class PickerParser(HTMLParser):
             self.select = {
                 "endpoint": self.endpoints[-1] if self.endpoints else None,
                 "options": {},
+                "identities": {},
+                "native_labels": {},
                 "selected": set(),
             }
             self.pickers[attributes.get("name")] = self.select
@@ -47,6 +49,9 @@ class PickerParser(HTMLParser):
         elif tag == "option" and self.option is not None:
             attrs, content = self.option
             self.select["options"][attrs.get("value", "")] = content
+            self.select["native_labels"][attrs.get("value", "")] = attrs.get("label", content)
+            if "data-identity" in attrs:
+                self.select["identities"][attrs["value"]] = attrs["data-identity"]
             if "selected" in attrs:
                 self.select["selected"].add(attrs.get("value", ""))
             self.option = None
@@ -116,6 +121,7 @@ async def test_form_relation_label_and_picker_search_by_label_or_exact_id(
         control = picker(form, name)
         assert control["selected"] == {selected}
         assert control["options"][selected] == alex["name"]
+        assert control["identities"][selected] == str(alex["id"])
         assert "Alex Smith &lt;safe&gt;" in form.text
         create_url = "/tools/admin/models/children/new"
         new_form = await client.get(create_url)
@@ -205,8 +211,41 @@ async def test_form_relation_label_restored_after_invalid_submission(
         restored = PickerParser(rejected.text).pickers[name]
         assert restored["selected"] == {selected}
         assert restored["options"][selected] == last["name"]
+        assert restored["identities"][selected] == str(last["id"])
         assert "Selected beyond first page &lt;safe&gt;" in rejected.text
         assert (await adapter.get(source, {"id": child["id"]}))[fk] == first["id"]
+
+
+async def test_duplicate_relation_labels_only_include_visible_keys(
+    auth,
+    related_backend,  # noqa: F811
+):
+    adapter, models = related_backend
+    source, target = models["parents"], models["children"]
+    relation = relation_to(adapter, source, target, "one_to_many")
+    admin = Admin(auth=auth, secret_key="s" * 48, adapters=[adapter], secure_cookies=False)
+    admin.configure("parents", options=ModelOptions(relations=(relation.name,)))
+    parent = await adapter.create(source, {"name": "Parent"})
+    fk = next(field.name for field in adapter.describe(target).fields if field.foreign_key)
+    rows = [await adapter.create(target, {"name": "Duplicate", fk: parent["id"]}) for _ in range(2)]
+    expected = {adapter.describe(target).record_key(row): str(row["id"]) for row in rows}
+    url = "/models/parents/" + adapter.describe(source).record_key(parent)
+    async with AsyncClient(transport=ASGITransport(app=admin), base_url="http://test") as client:
+        await login(client, "")
+        for hidden in (False, True):
+            admin.configure("children", options=ModelOptions(exclude=("id",) if hidden else ()))
+            control = picker(await client.get(url), "__relation__" + relation.name)
+            assert control["selected"] == set(expected)
+            assert control["identities"] == ({} if hidden else expected)
+            assert control["native_labels"] == {
+                key: "Duplicate" if hidden else f"Duplicate · {value}"
+                for key, value in expected.items()
+            }
+            items = (await client.get(control["endpoint"])).json()["items"]
+            assert {item["key"] for item in items} == set(expected)
+            for item in items:
+                assert item["label"] == "Duplicate"
+                assert item["identity"] == ("" if hidden else expected[item["key"]])
 
 
 async def test_form_relation_label_respects_hidden_fields_and_permissions(
@@ -263,3 +302,200 @@ async def test_form_relation_label_respects_hidden_fields_and_permissions(
             ),
         )
         assert (await client.get(endpoint)).status_code == 403
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_form_restores_selected_labels_in_projected_batches(
+    auth,
+    related_backend,  # noqa: F811
+    framework,
+    monkeypatch,
+):
+    adapter, models = related_backend
+    source, target = models["parents"], models["children"]
+    relation = relation_to(adapter, source, target, "one_to_many")
+    schema = adapter.describe(target)
+    rows = [await adapter.create(target, {"name": f"Child {i}"}) for i in range(29)]
+    keys = [schema.record_key(row) for row in rows]
+    unavailable = schema.record_key({"id": rows[-1]["id"] + 1})
+    selected = [keys[0], *reversed(keys[25:]), unavailable]
+    admin = Admin(auth=auth, secret_key="s" * 48, adapters=[adapter], secure_cookies=False)
+    admin.configure("parents", options=ModelOptions(relations=(relation.name,)))
+    app = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(admin, "mount_" + framework)(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login(client)
+        url = "/admin/models/parents/new"
+        form = await client.get(url)
+        name = "__relation__" + relation.name
+        assert keys[-1] not in picker(form, name)["options"]
+        reads = []
+        native_read = admin._read
+
+        async def track(operation, *args, **kwargs):
+            if args and args[0] is target:
+                reads.append((operation, *args[1:]))
+            return await native_read(operation, *args, **kwargs)
+
+        monkeypatch.setattr(admin, "_read", track)
+        rejected = await client.post(
+            url,
+            data={
+                "__csrf": csrf(form),
+                "unknown_field": "invalid",
+                **form_selection(relation, selected),
+            },
+        )
+        assert rejected.status_code == 422
+        restored = PickerParser(rejected.text).pickers[name]
+        assert restored["selected"] == set(selected)
+        assert restored["options"][unavailable] == "Unavailable record"
+        assert unavailable not in restored["identities"]
+        assert restored["identities"][keys[-1]] == str(rows[-1]["id"])
+        assert [restored["options"][key] for key in selected[1:-1]] == [
+            row["name"] for row in reversed(rows[25:])
+        ]
+        # First page plus one indexed lookup, with no full-record get calls.
+        assert [read[0] for read in reads] == [adapter.list, adapter.list]
+        query = reads[-1][1]
+        assert set(query.columns) == {"id", "name"}
+        assert query.limit == len(selected) - 1
+        (condition,) = query.filters
+        assert (condition.field, condition.operator) == ("id", "in")
+        assert set(condition.value) == {schema.parse_key(key)["id"] for key in selected[1:]}
+
+        # A long selection can span batches. Invalid keys must not reach the adapter.
+        reads.clear()
+        stale = [schema.record_key({"id": rows[-1]["id"] + i}) for i in range(1, 501)]
+        long_selection = [*stale, "invalid", keys[-1]]
+        rejected = await client.post(
+            url,
+            data={"__csrf": csrf(form), **form_selection(relation, long_selection)},
+        )
+        assert rejected.status_code == 422
+        restored = PickerParser(rejected.text).pickers[name]
+        assert restored["selected"] == set(long_selection)
+        assert restored["options"]["invalid"] == "Unavailable record"
+        assert restored["options"][keys[-1]] == rows[-1]["name"]
+        assert [read[0] for read in reads] == [adapter.list] * 3
+        assert [read[1].limit for read in reads[1:]] == [500, 1]
+
+
+@pytest.mark.parametrize("related_backend", ["sqlalchemy"], indirect=True)
+@pytest.mark.parametrize("delegating", [True, False])
+async def test_form_restores_labels_with_the_configured_get_policy(
+    auth,
+    related_backend,  # noqa: F811
+    delegating,
+    monkeypatch,
+):
+    from quite_admin import DelegatingAdapter
+
+    native, models = related_backend
+    source, target = models["parents"], models["children"]
+    relation = relation_to(native, source, target, "one_to_many")
+    schema = native.describe(target)
+    for i in range(25):
+        await native.create(target, {"name": f"Child {i}"})
+    visible = await native.create(target, {"name": "Visible child"})
+    hidden = await native.create(target, {"name": "Restricted child"})
+    native_get = native.get
+
+    async def scoped_get(model, key):
+        if model is target and key["id"] == hidden["id"]:
+            return None
+        return await native_get(model, key)
+
+    if delegating:
+
+        class ScopedAdapter(DelegatingAdapter):
+            relations = native.relations
+            related = native.related
+            save_relations = native.save_relations
+
+            async def get(self, model, key):
+                return await scoped_get(model, key)
+
+        adapter = ScopedAdapter(native)
+    else:
+        adapter = native
+        monkeypatch.setattr(adapter, "get", scoped_get)
+    admin = Admin(auth=auth, secret_key="s" * 48, adapters=[adapter], secure_cookies=False)
+    admin.configure("parents", options=ModelOptions(relations=(relation.name,)))
+    async with AsyncClient(transport=ASGITransport(app=admin), base_url="http://test") as client:
+        await login(client, "")
+        url = "/models/parents/new"
+        form = await client.get(url)
+        selected = [schema.record_key(row) for row in [visible, hidden]]
+        rejected = await client.post(
+            url,
+            data={
+                "__csrf": csrf(form),
+                "unknown_field": "invalid",
+                **form_selection(relation, [*selected, "invalid"]),
+            },
+        )
+        assert rejected.status_code == 422
+        restored = PickerParser(rejected.text).pickers["__relation__" + relation.name]
+        assert restored["options"][selected[0]] == visible["name"]
+        assert restored["options"][selected[1]] == "Unavailable record"
+        assert selected[1] not in restored["identities"]
+        assert restored["options"]["invalid"] == "Unavailable record"
+        assert hidden["name"] not in rejected.text
+
+
+async def test_form_restores_exact_composite_keys(auth, tmp_path):
+    from sqlalchemy import Column, ForeignKey, Integer, MetaData, String, Table, create_engine
+
+    from quite_admin.adapters.sql import SQLAdapter
+
+    engine = create_engine(f"sqlite:///{tmp_path}/labels.sqlite3")
+    metadata = MetaData()
+    Table("parents", metadata, Column("id", Integer, primary_key=True))
+    children = Table(
+        "children",
+        metadata,
+        Column("group_id", Integer, primary_key=True),
+        Column("id", Integer, primary_key=True),
+        Column("name", String(100)),
+        Column("parent_id", ForeignKey("parents.id")),
+    )
+    metadata.create_all(engine)
+    rows = [{"group_id": i, "id": 1, "name": f"Child {i}"} for i in range(27)]
+    with engine.begin() as conn:
+        conn.execute(children.insert(), rows)
+    adapter = SQLAdapter(engine)
+    admin = Admin(auth=auth, secret_key="s" * 48, adapters=[adapter], secure_cookies=False)
+    resources = await admin.resources()
+    relation = relation_to(
+        adapter, resources["parents"].model, resources["children"].model, "one_to_many"
+    )
+    selected = [resources["children"].schema.record_key(row) for row in rows[25:]]
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=admin), base_url="http://test"
+        ) as client:
+            await login(client, "")
+            url = "/models/parents/new"
+            form = await client.get(url)
+            rejected = await client.post(
+                url,
+                data={
+                    "__csrf": csrf(form),
+                    "unknown_field": "invalid",
+                    **form_selection(relation, selected),
+                },
+            )
+            assert rejected.status_code == 422
+            restored = PickerParser(rejected.text).pickers["__relation__" + relation.name]
+            assert restored["selected"] == set(selected)
+            assert [restored["options"][key] for key in selected] == ["Child 25", "Child 26"]
+            assert [restored["identities"][key] for key in selected] == ["25 · 1", "26 · 1"]
+            admin.configure("children", options=ModelOptions(exclude=("group_id",)))
+            control = picker(await client.get(url), "__relation__" + relation.name)
+            assert set(control["identities"].values()) == {"1"}
+            items = (await client.get(control["endpoint"])).json()["items"]
+            assert {item["identity"] for item in items} == {"1"}
+    finally:
+        await admin.aclose()
+        engine.dispose()

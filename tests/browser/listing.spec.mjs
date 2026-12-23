@@ -396,3 +396,20 @@ test('form relation picker displays relation_label and searches label or exact I
   await expect(picker.locator('.picker-selection')).toContainText('Maria Jones');
   await expect(picker.locator('select')).toHaveValue('WyI1MiJd');
 });
+
+test('invalid multi-value filters offer correction or removal after 422', async ({page})=>{
+  const invalid=await page.goto(listing+'?f.name.in=42');
+  expect(invalid.status()).toBe(422);
+  await expect(dialog(page).locator('#filter-condition-error')).toBeVisible();
+  await dialog(page).locator('#filter-value-0').fill('Alex');
+  await apply(page);
+  expect(new URL(page.url()).searchParams.get('f.name.in')).toBe('["Alex"]');
+  const malformed=await page.goto(listing+'?f.status.in=null');
+  expect(malformed.status()).toBe(422);
+  await expect(dialog(page).locator('#filter-condition-error')).toBeVisible();
+  await Promise.all([
+    page.waitForURL(url=>!url.searchParams.has('f.status.in')),
+    dialog(page).locator('.filter-editor-footer .danger-outline').click(),
+  ]);
+  await expect(dialog(page)).not.toBeVisible();
+});

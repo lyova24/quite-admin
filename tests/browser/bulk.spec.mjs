@@ -7,6 +7,7 @@ test('page selection, confirmation, custom action and deletion', async ({page}, 
   await page.getByLabel('Password', {exact:true}).fill('browser-test-password');
   await page.getByRole('button', {name:'Sign in', exact:true}).click();
   await expect(page).toHaveURL(/\/admin\/$/);
+  await expect(page).toHaveTitle('Home · Quite Admin');
   const name = 'Bulk ' + randomUUID();
   await page.goto('/admin/models/entries/new');
   const token = await page.locator('input[name=__csrf]').first().inputValue();
@@ -18,6 +19,7 @@ test('page selection, confirmation, custom action and deletion', async ({page}, 
   }
   const listing = '/admin/models/entries/?q=' + encodeURIComponent(name);
   await page.goto(listing);
+  await expect(page).toHaveTitle('Entries · Quite Admin');
   const toolbar = page.locator('[data-bulk-form]');
   const toggle = page.locator('[data-bulk-panel] > summary');
   await expect(toolbar).not.toBeVisible();
@@ -37,7 +39,7 @@ test('page selection, confirmation, custom action and deletion', async ({page}, 
   await page.locator('[data-bulk-all]').check();
   await expect(toolbar).not.toBeVisible();
   await expect(page.locator('[data-bulk-selected]')).toHaveText('2');
-  for (const width of [1280, 390, 2560]) {
+  for (const width of [1280, 320, 360, 390, 2560]) {
     await page.setViewportSize({width, height:900});
     const iconBox = await toggle.boundingBox();
     const filterBox = await page.locator('[data-filter-add]').boundingBox();
@@ -47,8 +49,10 @@ test('page selection, confirmation, custom action and deletion', async ({page}, 
     else expect(iconBox.y).toBeGreaterThan(filterBox.y);
     await toggle.click();
     const menu = await toolbar.boundingBox();
-    expect(menu.x).toBeGreaterThanOrEqual(0);
+    const rail = await page.locator('.sidebar-rail').boundingBox();
+    expect(menu.x).toBeGreaterThanOrEqual(rail.x + rail.width);
     expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+    expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({path:testInfo.outputPath(`bulk-${width}.png`)});
     await page.keyboard.press('Escape');
   }
@@ -64,6 +68,7 @@ test('page selection, confirmation, custom action and deletion', async ({page}, 
   await page.getByRole('textbox', {name:'Search records', exact:true}).fill('Pending search must not interrupt selection');
   await toolbar.getByRole('button', {name:'Continue', exact:true}).click();
   await expect(page.getByRole('heading', {name:'Confirm bulk action', exact:true})).toBeVisible();
+  await expect(page).toHaveTitle('Confirm bulk action · Entries · Quite Admin');
   await expect(page.locator('.bulk-confirmation li')).toHaveCount(2);
   await page.getByRole('link', {name:'Cancel', exact:true}).click();
   await expect(page).toHaveURL(url=>url.searchParams.get('q')===name);
@@ -75,6 +80,7 @@ test('page selection, confirmation, custom action and deletion', async ({page}, 
   await page.getByRole('button', {name:'Continue', exact:true}).click();
   await page.getByRole('button', {name:'Confirm action', exact:true}).click();
   await expect(page.getByRole('status')).toContainText('Succeeded: 2');
+  await expect(page).toHaveTitle('Bulk action results · Entries · Quite Admin');
   await page.goto(listing);
   await expect(page.locator('[data-list-field=count]')).toHaveText(['0','0']);
   await page.locator('[data-bulk-all]').check();

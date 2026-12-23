@@ -10,10 +10,13 @@
   const lifetime = new AbortController();
   const builder = scope.querySelector("[data-history-filter-builder]");
   if (builder) {
-    builder.navigate ||= next => {
+    const navigate = builder.navigate || (next => {
+      root.location.assign((builder.getAttribute("action") || root.location.pathname).split("?")[0] + "?" + next);
+    });
+    builder.navigate = next => {
       next.delete("before"); next.delete("page");
       if (!next.has("action")) next.set("action", "");
-      root.location.assign((builder.getAttribute("action") || root.location.pathname).split("?")[0] + "?" + next);
+      navigate(next);
     };
     builder.loadOptions ||= async (field, {search, page, signal}) => {
       if (field.id === "subject") {
@@ -129,7 +132,15 @@
     }, {signal: lifetime.signal});
     form.addEventListener("quite-admin:filter-open", () => { if (period.open) close(false); });
     form.addEventListener("invalid", event => { if (period.contains(event.target)) period.open = true; }, true);
-    form.addEventListener("submit", () => { submitted = true; });
+    form.addEventListener("submit", event => {
+      submitted = true;
+      if (form === builder) {
+        // "All actions" has no chip or hidden input. Use the same explicit
+        // action= as the filter editor so changing dates keeps that selection.
+        event.preventDefault();
+        builder.navigate(new URLSearchParams(new FormData(form)));
+      }
+    });
     setView(mode.value === "all" ? "quick" : mode.value);
   }
   const changes = scope.querySelectorAll("[data-history-changes]");

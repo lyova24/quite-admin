@@ -73,6 +73,14 @@ and history continue to use raw IDs.
 
 ## Search and selection
 
+When selected records share a label, the picker adds the visible parts of their keys
+to distinguish them. Without JavaScript the native select does this for matching options.
+If the entire key is hidden, choose a distinct visible `record_label` to avoid ambiguity.
+
+After a validation error, built-in adapters can restore missing labels in batches for
+single integer, string or UUID keys. Composite keys and custom record readers retain
+individual lookups and their access rules.
+
 Use **Choose a record** for a single relationship or **Choose records** for multiple
 relationships to open a picker. Search uses the target table's visible
 `search_fields` (visible strings by default). If the source field sets `relation_label`

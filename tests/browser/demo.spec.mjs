@@ -132,6 +132,20 @@ test('demo history reuses user filters and inclusive period controls in both vie
   await expect(page.getByRole('table',{name:'Activity history',exact:true})).not.toContainText('Olivia Chen');
 });
 
+test('demo history keeps all actions and the selected view when changing dates',async ({page})=>{
+  await page.goto('/#/history?view=table');
+  await page.locator('.filter-remove').click();
+  await expect(page).toHaveURL(/action=/);
+  await page.locator('[data-history-period] summary').click();
+  await page.getByRole('button',{name:'Today',exact:true}).click();
+  await expect(page).toHaveURL(url=>{
+    const params=new URLSearchParams(url.hash.split('?')[1]);
+    return params.get('action')==='' && params.get('view')==='table' && params.get('date_mode')==='day';
+  });
+  await expect(page.locator('.history-table')).toContainText('Export');
+  await expect(page.locator('[data-filter-edit]')).toHaveCount(0);
+});
+
 test('demo exports more than the visible page through the standard table catalog',async ({page})=>{
   await page.locator('[data-home-view-option="list"]').click();
   await expect(page.locator('[data-group="Catalog"]')).toHaveAttribute('open','');

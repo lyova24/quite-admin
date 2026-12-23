@@ -6,8 +6,14 @@ import re
 from pathlib import Path
 from typing import Any
 
+from anyio import to_thread
+from starlette.datastructures import Headers
 from starlette.exceptions import HTTPException
+from starlette.responses import FileResponse, Response
+from starlette.staticfiles import NotModifiedResponse, StaticFiles
 from starlette.types import ASGIApp, Receive, Scope, Send
+
+from .assets import BUILTIN_ASSETS, asset_integrity
 
 SLUG = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_-]*$")
 TEMPLATE_API_VERSION = 1
@@ -23,6 +29,29 @@ LOGO_TYPES = {
 STATIC_DIR = Path(__file__).parents[1] / "static"
 
 
+class BuiltinAssets(StaticFiles):
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        if path not in BUILTIN_ASSETS:
+            return await super().get_response(path, scope)
+
+        # Defer Starlette's conditional checks until we replace its size/mtime
+        # validator. A deployment can preserve both while changing the bytes.
+        response = await super().get_response(path, {**scope, "headers": []})
+        if not isinstance(response, FileResponse):
+            return response
+        digest = await to_thread.run_sync(
+            asset_integrity, Path(response.path), response.stat_result
+        )
+        response.headers["etag"] = f'"{digest}"'
+        scope.setdefault("state", {})["quite_admin_builtin_asset"] = True
+        headers = Headers(scope=scope)
+        if headers.get("if-none-match", "").strip() == "*" or self.is_not_modified(
+            response.headers, headers
+        ):
+            return NotModifiedResponse(response.headers)
+        return response
+
+
 class SecurityHeaders:
     def __init__(self, app: ASGIApp, session_cookie: str) -> None:
         self.app = app
@@ -33,7 +62,14 @@ class SecurityHeaders:
             if message["type"] == "http.response.start":
                 headers = list(message.get("headers", []))
                 state = scope.get("state", {})
-                if state.get("quite_admin_read_only_session"):
+                cache_asset = state.get("quite_admin_builtin_asset") and message["status"] in {
+                    200,
+                    206,
+                    304,
+                }
+                if cache_asset:
+                    headers = [(key, value) for key, value in headers if key != b"set-cookie"]
+                elif state.get("quite_admin_read_only_session"):
                     # Starlette 0.x can resend a session cookie even on read-only requests.
                     headers = [
                         (key, value)
@@ -44,7 +80,7 @@ class SecurityHeaders:
                 script_policy = " ".join("'" + value + "'" for value in scripts) or "'none'"
                 headers.extend(
                     [
-                        (b"cache-control", b"no-store"),
+                        (b"cache-control", b"private, no-cache" if cache_asset else b"no-store"),
                         (b"x-content-type-options", b"nosniff"),
                         (b"x-frame-options", b"DENY"),
                         (b"referrer-policy", b"same-origin"),

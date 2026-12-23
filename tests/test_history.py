@@ -15,6 +15,7 @@ from litestar import Litestar, Router
 from quite_admin import (
     ActivityDetails,
     Admin,
+    DelegatingAdapter,
     Document,
     FieldChange,
     ModelOptions,
@@ -238,6 +239,53 @@ async def test_history_switches_views_without_losing_filters_or_safe_changes(
     assert 'class="activity-journal"' in (await history_client.get(journal_url)).text
     for query in ("view=invalid", "view=journal&view=table"):
         assert (await history_client.get("/admin/history?" + query)).status_code == 400
+
+
+@pytest.mark.parametrize("view", ["journal", "table"])
+async def test_history_action_labels_are_scoped_to_visible_tables(
+    history_client, web_admin, web_backend, view
+):
+    adapter, _ = web_backend
+    web_admin.add_adapter(DelegatingAdapter(adapter), namespace="stock")
+    web_admin.configure(
+        "items",
+        options=ModelOptions(
+            label="Items",
+            actions=(RecordAction("reset", "Reset item", lambda _: None),),
+        ),
+    )
+    stock_options = ModelOptions(
+        label="Stock",
+        bulk_actions=(RecordAction("reset", "Reset counters", lambda _: None),),
+    )
+    web_admin.configure("stock-items", options=stock_options)
+    await login(history_client)
+    for slug in ("items", "stock-items"):
+        await web_admin.storage.append_activity(event(collection=slug, action="action:reset"))
+    await web_admin.storage.append_activity(event(action="action:removed"))
+
+    path = f"/admin/history?view={view}&action=action:reset"
+    page = await history_client.get(path)
+    assert page.status_code == 200
+    fields = json.loads(unescape(re.search(r"data-fields='([^']+)'", page.text)[1]))
+    choices = next(field["choices"] for field in fields if field["id"] == "action")
+    assert [label for key, label in choices if key == "action:reset"] == [
+        "Custom action: Reset item (Items) / Reset counters (Stock)"
+    ]
+    content = page.text.split("</form>")[-1]
+    assert content.count("data-activity-id=") == 2
+    assert ">Custom action: Reset item<" in content
+    assert ">Custom action: Reset counters<" in content
+
+    scoped = await history_client.get(path + "&collection=stock-items")
+    assert scoped.text.count("data-activity-id=") == 1
+    assert 'value="action:reset" selected>Custom action: Reset counters</option>' in scoped.text
+    assert "Reset item" not in scoped.text
+    web_admin.configure("stock-items", options=replace(stock_options, permission=lambda *_: False))
+    limited = await history_client.get(f"/admin/history?view={view}")
+    assert "Reset counters" not in limited.text
+    assert ">Custom action: removed<" in limited.text
+    assert ">Custom action: Reset item<" in limited.text
 
 
 @pytest.mark.parametrize("view", ["journal", "table"])

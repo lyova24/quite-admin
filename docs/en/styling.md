@@ -40,6 +40,11 @@ semantics. `on_primary` and `on_danger` control button text. The
 
 ## Load your stylesheet
 
+Built-in scripts, stylesheets and the built-in logo under `/assets` use
+`Cache-Control: private, no-cache`. The browser revalidates the file by ETag and can
+reuse its copy on HTTP 304. These responses set no cookies. HTML, `/theme.css`, a custom
+`/logo`, data and downloads retain `no-store`.
+
 Serve a CSS file from the **same origin** as the admin. For example, in FastAPI:
 
 ```python

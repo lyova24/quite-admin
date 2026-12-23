@@ -10,6 +10,10 @@ Select any screenshot to view it at full size.
 
 ## Sign in and navigate
 
+Browser tabs identify the section or table without including record values.
+On a narrow screen, select rows and open the bulk actions menu beside the list.
+Its controls fit within the space next to the navigation bar.
+
 The compact sign-in card places the logo beside the application title.
 Custom logos use the same alignment.
 

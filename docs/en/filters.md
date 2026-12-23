@@ -66,6 +66,11 @@ a JSON array of strings in this fallback. Existing exact/range/NULL URLs keep wo
 
 ## Choose fields
 
+The search box appears when the table has visible searchable fields. Use
+`search_fields=()` to hide it while keeping field filters available. If a link contains
+a malformed **In** condition, open the filter editor on the HTTP 422 page to replace the
+values or remove the condition.
+
 ```python
 from quite_admin import ModelOptions
 

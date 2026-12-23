@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import inspect
+from collections import Counter
 from collections.abc import Mapping
 from copy import deepcopy
 from types import MappingProxyType
@@ -419,6 +420,8 @@ class RecordViews:
                 stale = isinstance(exc, StaleRecord)
         if request.method == "POST":
             await self._restore_relation_labels(editors)
+        for editor in editors:
+            editor["label_counts"] = Counter(label for _, label in editor["choices"])
         return await self._render(
             request,
             "quite_admin/form.html",
@@ -588,7 +591,7 @@ class RecordViews:
 
     async def _record_action(self, request):
         await self._identity(request)
-        resource = (await self.resources()).get(request.path_params["slug"])
+        resource = (await self._request_resources(request)).get(request.path_params["slug"])
         if resource is None:
             raise NotFound("Table not found.")
         action = next(

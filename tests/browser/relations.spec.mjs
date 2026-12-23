@@ -12,6 +12,49 @@ async function login(page, demo = false) {
 const selectedValues = picker => picker.locator('select').evaluate(select =>
   [...select.selectedOptions].map(option => option.value).filter(Boolean));
 
+test('duplicate captions use visible identities on initial selection, removal and reselection', async ({page}) => {
+  const seed = await (await page.request.get('http://127.0.0.1:8128/seed.json')).json();
+  const {customers, orders} = seed.collections;
+  orders.recordLabel = 'status';
+  await page.route('**/seed.json', route => route.fulfill({json: seed}));
+  await login(page, true);
+  const customer = customers.records[0];
+  await page.goto(`http://127.0.0.1:8128/#/models/customers/${encodeURIComponent(customer.key)}`);
+  await expect(page).toHaveTitle(`Record · ${customers.label} · Quite Admin demo`);
+  const picker = page.locator('[data-relation="orders"]');
+  const chips = picker.locator('.picker-chip > span');
+  const selected = orders.records.filter(order => customer.links.orders.includes(order.key));
+  const caption = order => `${order.values.status} · ${order.values.id}`;
+  await expect(chips).toHaveText(selected.map(caption));
+  const [first, second] = selected;
+  await picker.getByRole('button', {name: 'Remove: ' + caption(first), exact: true}).click();
+  await expect(chips).toHaveText([second.values.status]);
+  expect(await selectedValues(picker)).toEqual([second.key]);
+  await picker.locator('.picker-trigger').click();
+  await picker.locator(`input[data-key="${first.key}"]`).check();
+  await expect(chips).toHaveText([caption(second), caption(first)]);
+  expect(await selectedValues(picker)).toEqual(selected.map(item => item.key));
+});
+
+test('duplicate captions never fall back to opaque keys when identities are hidden', async ({page}) => {
+  await login(page);
+  await page.goto('/admin/models/customers/new');
+  const picker = page.locator('[data-relation-picker]').filter({has:page.locator('select[multiple]')}).first();
+  await picker.evaluate(root => {
+    root.loadOptions = async () => ({
+      items: ['private-a', 'private-b'].map(key => ({key, label: 'Shared', identity: ''})),
+      total: 2, has_next: false,
+    });
+  });
+  await picker.locator('.picker-trigger').click();
+  const options = picker.getByRole('checkbox');
+  await expect(options).toHaveCount(2);
+  for (const option of await options.all()) await option.check();
+  await expect(picker.locator('.picker-chip > span')).toHaveText(['Shared', 'Shared']);
+  await expect(picker.getByRole('button', {name: 'Remove: Shared', exact: true})).toHaveCount(2);
+  expect(await selectedValues(picker)).toEqual(['private-a', 'private-b']);
+});
+
 test('single relation supports ID search, keyboard choice and clearing without submitting', async ({page}) => {
   await login(page);
   await page.goto('/admin/models/entries/new');

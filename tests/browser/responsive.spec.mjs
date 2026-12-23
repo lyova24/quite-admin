@@ -116,11 +116,20 @@ test('an application can retain compact sizing or enlarge the rem base without c
   await expect(page.locator('td').first()).toHaveCSS('font-size', '24px');
   await expect(page.locator('.sidebar')).toHaveCSS('width', '112px');
   await fitsViewport(page, page.locator('.list-table-scroll'));
-  await page.setViewportSize({width:390, height:844});
-  await fitsViewport(page, page.locator('.list-table-scroll'));
-  await page.locator('[data-bulk-panel] > summary').click();
-  await fitsViewport(page, page.locator('[data-bulk-form]'));
-  await page.keyboard.press('Escape');
+  for (const width of [320, 360, 390]) {
+    await page.setViewportSize({width, height:844});
+    await fitsViewport(page, page.locator('.list-table-scroll'));
+    await page.locator('[data-bulk-panel] > summary').click();
+    const toolbar = page.locator('[data-bulk-form]');
+    await fitsViewport(page, toolbar);
+    const rail = await page.locator('.sidebar-rail').boundingBox();
+    for (const control of [toolbar, page.locator('.list-create')]) {
+      expect((await control.boundingBox()).x).toBeGreaterThanOrEqual(rail.x + rail.width);
+      expect(await control.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+    await toolbar.locator('select').selectOption('action:reset');
+    await page.keyboard.press('Escape');
+  }
   await page.goto('/admin/models/entries/new');
   await fitsViewport(page, page.locator('.record-form'));
   const picker = page.locator('[data-relation-picker]').filter({has:page.locator('[name="__relation__to_customers_by_customer_id"]')});

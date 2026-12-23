@@ -8,7 +8,9 @@
       const select = root.querySelector("select");
       const messages = JSON.parse(root.dataset.messages);
       const chosen = new Map(Array.from(select.selectedOptions)
-        .filter((option) => option.value).map((option) => [option.value, option.textContent]));
+        .filter((option) => option.value).map((option) => [option.value, {
+          label: option.textContent, identity: option.dataset.identity,
+        }]));
       const element = (tag, text, className) => {
         const node = document.createElement(tag);
         if (text != null) node.textContent = text;
@@ -98,23 +100,31 @@
 
       function sync() {
         const available = new Set(Array.from(select.options, option => option.value));
-        for (const [key, label] of chosen) {
-          if (!available.has(key)) select.add(new Option(label, key));
+        const labelCounts = new Map();
+        for (const [key, {label, identity}] of chosen) {
+          labelCounts.set(label, (labelCounts.get(label) || 0) + 1);
+          if (!available.has(key)) {
+            const option = new Option(label, key);
+            if (identity) option.dataset.identity = identity;
+            select.add(option);
+          }
         }
         for (const option of select.options) option.selected = chosen.has(option.value);
         if (!chosen.size && !select.multiple) select.value = "";
         select.dispatchEvent(new Event("change", { bubbles: true }));
         selected.replaceChildren();
-        for (const [key, label] of chosen) {
+        for (const [key, {label, identity}] of chosen) {
+          const caption = labelCounts.get(label) > 1 && identity && identity !== label
+            ? label + " · " + identity : label;
           const chip = element("span", null, "picker-chip");
-          chip.append(element("span", label));
+          chip.append(element("span", caption));
           const remove = button("×", () => {
             chosen.delete(key);
             sync();
             renderItems();
             summary.focus();
           });
-          remove.setAttribute("aria-label", messages.remove + ": " + label);
+          remove.setAttribute("aria-label", messages.remove + ": " + caption);
           chip.append(remove);
           selected.append(chip);
         }
@@ -143,7 +153,7 @@
                 return;
               }
               if (!select.multiple) chosen.clear();
-              chosen.set(item.key, item.label);
+              chosen.set(item.key, {label: item.label, identity: item.identity});
             } else chosen.delete(item.key);
             sync();
             for (const input of results.querySelectorAll("input")) {

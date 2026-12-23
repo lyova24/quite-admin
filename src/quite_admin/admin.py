@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import monotonic
+from types import MappingProxyType
 from typing import Any
 
 from anyio import to_thread
@@ -20,7 +21,6 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.routing import Mount, Route
-from starlette.staticfiles import StaticFiles
 from starlette.templating import Jinja2Templates
 from starlette.types import Receive, Scope, Send
 
@@ -34,7 +34,7 @@ from ._admin.records import RecordViews
 from ._admin.relations import RelationViews
 from ._admin.rendering import Rendering
 from ._admin.web import FORM_BODY_LIMIT as FORM_BODY_LIMIT
-from ._admin.web import LOGO_TYPES, SLUG, STATIC_DIR, SecurityHeaders, litestar_route
+from ._admin.web import LOGO_TYPES, SLUG, STATIC_DIR, BuiltinAssets, SecurityHeaders, litestar_route
 from ._admin.web import TEMPLATE_API_VERSION as TEMPLATE_API_VERSION
 from ._reads import ReadLimits
 from .activity import HistoryLevel, validate_history_level
@@ -49,6 +49,8 @@ from .operations import OperationHooks
 from .schema import ModelSchema
 from .storage import TABLE_PREFIX, AdminStore, StorageError, create_store
 from .theme import Theme
+
+_REQUEST_RESOURCES = "quite_admin.resources"
 
 PageContext = Callable[[Request], Mapping[str, Any] | Awaitable[Mapping[str, Any]]]
 
@@ -232,7 +234,7 @@ class Admin(
         )
         self.templates = Jinja2Templates(env=environment)
         routes = [
-            Mount("/assets", app=StaticFiles(directory=STATIC_DIR)),
+            Mount("/assets", app=BuiltinAssets(directory=STATIC_DIR)),
             Route("/theme.css", self._theme_styles),
             Route("/logo", self._logo),
             Route("/login", self._login, methods=["GET", "POST"]),
@@ -278,6 +280,7 @@ class Admin(
         # SessionMiddleware replaces scope['session']. Keep the host's session intact.
         forwarded = dict(scope)
         forwarded.setdefault("state", {})
+        forwarded.pop(_REQUEST_RESOURCES, None)
         recorded = False
 
         async def audited_send(message):
@@ -397,6 +400,14 @@ class Admin(
                 result[slug] = Resource(slug, model, source.adapter, schema, options)
         return dict(sorted(result.items(), key=lambda pair: pair[1].label.casefold()))
 
+    async def _request_resources(self, request: Request) -> Mapping[str, Resource]:
+        """Share successful metadata discovery within this ASGI request, never permissions."""
+        snapshot = request.scope.get(_REQUEST_RESOURCES)
+        if snapshot is None:
+            snapshot = MappingProxyType(await self.resources())
+            request.scope[_REQUEST_RESOURCES] = snapshot
+        return snapshot
+
     async def _read(self, operation, *args, **kwargs):
         return await self._read_limits.run(operation, *args, **kwargs)
 
@@ -497,7 +508,7 @@ class Admin(
         self, request: Request, action: Action, *, alternatives: tuple[Action, ...] = ()
     ) -> Resource:
         await self._identity(request)
-        resource = (await self.resources()).get(request.path_params["slug"])
+        resource = (await self._request_resources(request)).get(request.path_params["slug"])
         if resource is None:
             raise NotFound("Table not found.")
         request.state.quite_admin_activity = (
@@ -624,7 +635,7 @@ class Admin(
 
     async def _schema(self, request):
         await self._identity(request)
-        all_resources = tuple((await self.resources()).values())
+        all_resources = tuple((await self._request_resources(request)).values())
         resources = [
             resource
             for resource in all_resources

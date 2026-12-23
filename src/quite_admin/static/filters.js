@@ -131,6 +131,8 @@
         if(operator.value==='in'){
           let selected=drafts;
           try{if(initial)selected=JSON.parse(condition?.values[0]||'[]');}catch(_){selected=[];}
+          // Malformed URL filters still need an editable control on a 422 page.
+          if(!Array.isArray(selected)||selected.some(value=>typeof value!=='string'))selected=[];
           if(field.choices?.length){
             const search=element('input');search.type='search';search.placeholder=t('find_values');search.setAttribute('aria-label',t('find_values'));values.append(search);
             const list=element('div','filter-choice-list');

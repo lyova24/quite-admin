@@ -20,7 +20,7 @@ from examples.common import make_demo, seed  # noqa: E402
 from examples.tour import build_tour_config  # noqa: E402
 from quite_admin import Query, __version__  # noqa: E402
 from quite_admin import filters as list_filters  # noqa: E402
-from quite_admin._admin.assets import BUILTIN_SCRIPTS, STYLESHEETS  # noqa: E402
+from quite_admin._admin.assets import BUILTIN_ASSETS  # noqa: E402
 from quite_admin._admin.rendering import _navigation_context  # noqa: E402
 from quite_admin.diagram import schema_graph  # noqa: E402
 from quite_admin.i18n import MESSAGE_ALIASES, RUSSIAN, Translator  # noqa: E402
@@ -313,7 +313,7 @@ async def build(output):
             for path in (ROOT / "demo").iterdir():
                 if path.is_file():
                     shutil.copyfile(path, output / path.name)
-            for name in (*BUILTIN_SCRIPTS, *STYLESHEETS, "logo.svg"):
+            for name in BUILTIN_ASSETS:
                 shutil.copyfile(ROOT / "src/quite_admin/static" / name, output / name)
             (output / "theme.css").write_text(admin.theme.stylesheet())
             (output / "seed.json").write_text(
