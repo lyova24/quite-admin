@@ -65,6 +65,10 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
 
     def describe(self, model: type) -> ModelSchema:
         mapper = inspect(model)
+        # Standard sync and async sessionmakers expose their bind without
+        # opening a session. An arbitrary factory may not know its bind yet.
+        bind = getattr(self.session_factory, "kw", {}).get("bind")
+        sqlite = getattr(getattr(bind, "dialect", None), "name", None) == "sqlite"
         fields = []
         for attribute in mapper.column_attrs:
             column = attribute.columns[0]
@@ -124,7 +128,10 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
                     foreign_key=next((fk.target_fullname for fk in column.foreign_keys), None)
                     if is_column
                     else None,
-                    **integer_bounds(column.type),
+                    **integer_bounds(
+                        column.type,
+                        sqlite_key=sqlite and (pk or (is_column and bool(column.foreign_keys))),
+                    ),
                 )
             )
         return ModelSchema(name=mapper.local_table.name, fields=tuple(fields))

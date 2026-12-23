@@ -15,6 +15,12 @@ closes connections per operation and needs no extra cleanup.
 
 ## SQL reflection: no ORM models
 
+From a source checkout, install the SQLAlchemy and FastAPI extras with
+
+```bash
+pip install -e '.[sqlalchemy,fastapi]'
+```
+
 ```python
 import os
 from fastapi import FastAPI
@@ -144,6 +150,11 @@ adapter = TortoiseAdapter(apps=("models",))
 Call `Tortoise.init()` in the host lifespan.
 Discovery runs after startup, on the first authenticated request, when raw foreign-key
 fields are initialized. Queries use the model's asynchronous database connection.
+
+`models` adds individual models to the ones discovered through `apps`. With the
+default `apps=None`, discovery includes every registered Tortoise app, even if you
+pass `models=[]`. To expose only `User` and `Order`, import those models and use
+`TortoiseAdapter(apps=(), models=[User, Order])`.
 
 ## Peewee
 

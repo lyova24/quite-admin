@@ -110,3 +110,80 @@ async def test_driver_data_errors_are_sanitized_and_transactions_recover(tmp_pat
         assert (await adapter.create(table, {"id": 1}))["id"] == 1
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+@pytest.mark.parametrize("reflection", [False, True])
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_sqlite_integer_record_and_foreign_keys_roundtrip(
+    auth, tmp_path, framework, reflection, asynchronous
+):
+    from sqlalchemy import ForeignKey
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.orm import DeclarativeBase, sessionmaker
+
+    from quite_admin.adapters.sql import SQLAdapter
+    from quite_admin.adapters.sqlalchemy import SQLAlchemyAdapter
+
+    class Base(DeclarativeBase):
+        pass
+
+    class Node(Base):
+        __tablename__ = "nodes"
+        id = Column(Integer, primary_key=True)
+        parent_id = Column(Integer, ForeignKey("nodes.id"))
+        count = Column(Integer)
+
+    database = tmp_path / "nodes.sqlite3"
+    parent, child = 2**31, 2**63 - 1
+    seed = create_engine(f"sqlite:///{database}")
+    try:
+        Base.metadata.create_all(seed)
+        with seed.begin() as connection:
+            connection.execute(Node.__table__.insert(), {"id": parent})
+            connection.execute(Node.__table__.insert(), {"id": child, "parent_id": parent})
+    finally:
+        seed.dispose()
+    if asynchronous:
+        engine = create_async_engine(f"sqlite+aiosqlite:///{database}")
+        factory = async_sessionmaker(engine)
+    else:
+        engine = create_engine(f"sqlite:///{database}")
+        factory = sessionmaker(engine)
+    try:
+        if reflection:
+            adapter = SQLAdapter(engine)
+            (model,) = await adapter.discover()
+        else:
+            adapter = SQLAlchemyAdapter(factory, base=Base)
+            model = Node
+        schema = adapter.describe(model)
+        for key in ("id", "parent_id"):
+            assert schema.by_name[key].parse(str(-(2**63))) == -(2**63)
+            assert schema.by_name[key].parse(str(child)) == child
+            with pytest.raises(ValueError):
+                schema.by_name[key].parse(str(child + 1))
+        assert schema.by_name["count"].maximum == 2**31 - 1
+        admin = Admin(auth=auth, secret_key="s" * 32, adapters=[adapter], secure_cookies=False)
+        host = FastAPI() if framework == "fastapi" else Litestar()
+        getattr(admin, "mount_" + framework)(host)
+        path = "/admin/models/nodes/"
+        async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+            await login(client)
+            listing = await client.get(path, params={"f.parent_id.eq": str(parent)})
+            assert listing.status_code == 200
+            assert str(child) in listing.text
+            record = path + schema.record_key({"id": child})
+            form = await client.get(record)
+            assert form.status_code == 200
+            response = await client.post(
+                record, data={"__csrf": csrf(form), "__revision": revision(form), "count": "17"}
+            )
+            assert response.status_code == 303
+            saved = await adapter.get(model, {"id": child})
+            assert saved["count"] == 17 and saved["parent_id"] == parent
+    finally:
+        if asynchronous:
+            await engine.dispose()
+        else:
+            engine.dispose()

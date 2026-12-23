@@ -75,6 +75,8 @@ const controlDocument = document.implementation.createHTMLDocument("");
 const input = (field, value) => {
   const control = window.QuiteAdmin.createFieldControl(
     {...field, max_length: field.maxLength}, {id:'field-' + field.name, value, t, rows:6, ownerDocument:controlDocument});
+  // Both shell() and render() parse this HTML, dropping one initial newline each.
+  if (control.tagName === 'TEXTAREA') control.textContent = '\n\n' + value;
   if (field.control === 'ticket') control.setAttribute('list','ticket-suggestions');
   return control.outerHTML;
 };
@@ -359,7 +361,7 @@ function render() {
   document.querySelector("#app").prepend(formMessages);
   cleanupFields = window.quiteAdminEnhanceFields(document);
   window.QuiteAdmin.initSchemas();
-  cleanupInline = window.quiteAdminEnhanceInline(document, inlineRequest);
+  cleanupInline = window.quiteAdminEnhanceInline(document, inlineRequest, () => listing(slug, query));
   initActivity(query);
   if (loggedIn) {
     const marker = document.createElement("div");
@@ -485,14 +487,20 @@ function render() {
       const save = () => { try {
         const c = store.collection(slug),
           data = new FormData(form),
+          previous = key === "new" ? {} : store.record(slug, key).values,
           values = {},
           selections = {};
-        for (const field of c.fields)
-          if (data.has(field.name) && !data.has("__default__" + field.name))
-            values[field.name] =
-              data.get(field.name) === "" && field.nullable
-                ? null
-                : field.control === "ticket" ? data.get(field.name).trim().toUpperCase() : data.get(field.name);
+        for (const field of c.fields) {
+          if (!data.has(field.name) || data.has("__default__" + field.name)) continue;
+          const value = data.get(field.name), original = previous[field.name];
+          if (field.kind === "string" && !field.control && !field.choices?.length &&
+              typeof original === "string" && value === original.replace(/\r\n?|\n/g, field.multiline ? "\n" : "")) {
+            values[field.name] = original;
+          } else {
+            values[field.name] = value === "" && field.nullable ? null
+              : field.control === "ticket" ? value.trim().toUpperCase() : value;
+          }
+        }
         for (const relation of c.relations.filter(relation => form.elements.namedItem("__relation__" + relation.name)))
           selections[relation.name] = data
             .getAll("__relation__" + relation.name)

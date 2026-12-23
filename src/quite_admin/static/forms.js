@@ -85,6 +85,51 @@
     if (field.max_length) control.maxLength = field.max_length;
     return control;
   }
+  function enhanceDefault(checkbox, t) {
+    const name = checkbox.name.slice('__default__'.length);
+    const field = checkbox.closest('.form-field');
+    const control = [...field.querySelectorAll('[name]')].find(input => input.name === name);
+    if (!control) return;
+    field.querySelector('[data-default-hint]')?.remove();
+    function useValue() { checkbox.checked = false; }
+    field.addEventListener('input', event => {
+      // The datetime editor emits the canonical input only for complete values.
+      if (event.target === control ||
+          (event.target.closest('.form-temporal') && !event.target.closest('.date-time-panel'))) useValue();
+    });
+    control.addEventListener('change', useValue);
+    checkbox.addEventListener('change', () => {
+      if (!checkbox.checked) return;
+      // A discarded invalid number or incomplete datetime must not block submission.
+      if (control.matches('input:invalid')) control.value = '';
+      const temporal = field.querySelector('.form-temporal');
+      if (temporal?.querySelector('input:invalid')) {
+        const first = temporal.querySelector('input');
+        first.value = '';
+        first.dispatchEvent(new Event('input'));
+        checkbox.checked = true;
+      }
+    });
+    if (control.tagName === 'SELECT' && !control.hasAttribute('data-boolean-toggle')) {
+      // Even the first real choice must trigger a change from the default.
+      const option = new Option(t('Default'), '');
+      option.disabled = true;
+      let previous;
+      function render() {
+        if (checkbox.checked) {
+          previous = control.selectedOptions[0];
+          control.prepend(option);
+          option.selected = true;
+        } else {
+          if (option.selected && previous) previous.selected = true;
+          option.remove();
+        }
+      }
+      checkbox.addEventListener('change', render);
+      control.addEventListener('change', render);
+      render();
+    }
+  }
   function enhanceBoolean(select, t) {
     const group = doc.createElement('div'); group.className = 'toggle-control';
     const toggle = doc.createElement('button'); toggle.type = 'button'; toggle.className = 'boolean-toggle';
@@ -100,15 +145,17 @@
     const nullButton = doc.createElement('button'); nullButton.type='button';
     nullButton.className='button secondary small';nullButton.textContent=t('None');
     const nullable = Array.from(select.options).some(option=>option.value==='');
+    const useDefault = select.closest('.form-field')?.querySelector('input[name^="__default__"]');
     function render(){
-      const empty=select.value==='';toggle.disabled=empty;
+      const empty=select.value==='' && !useDefault?.checked;toggle.disabled=empty;
       toggle.setAttribute('aria-checked',String(select.value==='true'));
-      state.textContent=t(empty?'None':select.value==='true'?'True':'False');
+      state.textContent=t(useDefault?.checked?'Default':empty?'None':select.value==='true'?'True':'False');
       nullButton.setAttribute('aria-pressed',String(empty));
     }
+    useDefault?.addEventListener('change',render);
     function change(value){select.value=value;select.dispatchEvent(new Event('change',{bubbles:true}));render();}
     toggle.addEventListener('click',()=>{previous=select.value==='true'?'false':'true';change(previous);});
-    if(nullable){group.append(nullButton);nullButton.addEventListener('click',()=>{if(select.value){previous=select.value;change('');}else change(previous);});}
+    if(nullable){group.append(nullButton);nullButton.addEventListener('click',()=>{if(select.value || useDefault?.checked){previous=select.value || previous;change('');}else change(previous);});}
     select.after(group);select.hidden=true;select.addEventListener('change',render);render();
   }
   function enhanceJSON(input, t) {
@@ -161,6 +208,11 @@
     const messages = config ? JSON.parse(config.dataset.messages) : {};
     const t = name => messages[name] || name;
     const cleanups = [];
+    for (const checkbox of scope.querySelectorAll('.form-field input[type="checkbox"][name^="__default__"]')) {
+      if (enhanced.has(checkbox)) continue;
+      enhanceDefault(checkbox, t);
+      enhanced.add(checkbox);
+    }
     const ranges = [...scope.querySelectorAll('[data-temporal-range]')];
     if (scope.matches?.('[data-temporal-range]')) ranges.unshift(scope);
     for (const host of ranges) {

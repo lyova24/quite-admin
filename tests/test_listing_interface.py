@@ -67,7 +67,7 @@ async def test_listing_boolean_switches_follow_inline_field_permissions(web_admi
         await login(client)
         page = await client.get("/admin/models/items/")
         switch = re.search(r"<button[^>]*data-list-switch[^>]*>", page.text).group()
-        assert 'aria-checked="true"' in switch and "disabled" not in switch
+        assert 'aria-checked="true"' in switch and "disabled" in switch
         assert "data-toggle-endpoint=" in page.text
         web_admin.configure("items", options=ModelOptions(list_editable=()))
         page = await client.get("/admin/models/items/")
@@ -88,7 +88,7 @@ async def test_listing_edit_button_contains_only_the_pencil(web_admin, web_backe
         page = await client.get("/admin/models/items/")
         cell = re.search(r'<td data-list-field="name"[^>]*>(.*?)</td>', page.text, re.S)[1]
         button = re.search(r'<button class="cell-edit".*?</button>', cell, re.S)[0]
-        assert "✎" in button and "data-inline-endpoint=" in button
+        assert "✎" in button and "data-inline-endpoint=" in button and "hidden" in button
         assert "data-cell-value" not in button and "Open this record" not in button
         assert cell.index("data-cell-value") < cell.index("cell-edit")
         assert 'class="record-row-link"' in page.text

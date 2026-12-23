@@ -191,7 +191,11 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
                     multiline=isinstance(column.type, Text),
                     choices=() if enum_class else tuple(getattr(column.type, "enums", ()) or ()),
                     foreign_key=next((fk.target_fullname for fk in column.foreign_keys), None),
-                    **integer_bounds(column.type),
+                    **integer_bounds(
+                        column.type,
+                        sqlite_key=self.engine.dialect.name == "sqlite"
+                        and (column.primary_key or bool(column.foreign_keys)),
+                    ),
                 )
             )
         return ModelSchema(model.name, tuple(fields))

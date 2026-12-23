@@ -151,8 +151,13 @@ The server enforces the allowlist independently of the browser form.
 ## Defaults, nulls and types
 
 Fields with defaults offer **Use model / database default** in the create form.
-Clear that checkbox to supply an explicit value.
-A blank nullable field means `NULL`; a blank non-null string means `""`.
+Editing a value clears this checkbox automatically. Without JavaScript, clear it manually.
+Checking it again tells the server to ignore the entered value and apply the default.
+Clearing a nullable field sends `NULL`. A blank non-null string means `""`.
+
+When you edit another field, unchanged built-in text controls preserve existing empty
+strings and line endings. Custom templates, parsers and formatters control their own
+conversions. A direct POST of a blank nullable field still means `NULL`.
 
 Supported scalar types include strings, integers, booleans, float, Decimal, UUID,
 ISO date/time/datetime, JSON and enums.
@@ -314,6 +319,11 @@ the guarded inline endpoint; read-only switches are disabled. Nullable cells exp
 explicit ∅ button and None state. Failed/conflicting writes leave the displayed state
 unchanged and show an error; rapid repeated clicks are disabled during saving.
 
+Automatic search pauses while a cell editor is open. After a save, the list reapplies
+active search, filters and sorting. Only selected rows still on the page remain selected.
+If a linked label or the refreshed list times out after the save, reload the list to
+see current values. The write has already succeeded.
+
 ## Large tables and query deadlines {#large-collections-and-query-deadlines}
 
 For a large table, use `ModelOptions(pagination="cursor")`. Every built-in adapter
@@ -329,7 +339,10 @@ Cursor links are signed, expire with the configured session age and are bound to
 table, identity, filters, search, ordering and page size. Changing a filter, search or sort
 starts a new traversal. They do not freeze database contents; concurrent inserts/deletes
 can change the visible pages. Exports still include all matching records within export
-limits, regardless of the current cursor.
+limits, regardless of the current cursor. Boolean columns support both directions.
+Sorted cursor exports also place NULL values last. If deleting the last row leaves
+a page empty, the list returns to the last available numbered page or to the start
+of the cursor results with the same search, filters and order.
 
 Custom adapters can implement `WindowAdapter.list_window(model, query, after=...,
 before=...)` from `quite_admin.pagination`. It returns `RecordWindow(records, has_next,
@@ -347,6 +360,9 @@ statement timeout and MySQL a temporary SELECT timeout. Connection settings are 
 or the connection is invalidated before pool reuse; failed reads return a safe 504.
 Writes retain their own transaction behavior. Pool acquisition and Python rendering are
 not covered; configure request/pool timeouts in the host application when needed.
+
+A timeout during table discovery returns HTTP 504. The error page skips discovery
+for its menu. Reloading the page starts a fresh attempt.
 
 ## Shared read limits
 

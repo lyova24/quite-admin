@@ -107,7 +107,7 @@ Peewee 3.19 передаёт PyMySQL 1.2 устаревшие аргументы
 ```bash
 uv sync --locked --group database-check
 QUITE_ADMIN_TEST_DATABASE_URL='postgresql://quite_admin:local-test-password@127.0.0.1:55432/quite_admin_test' \
-  uv run --group database-check pytest tests/test_adapters.py tests/test_adapter_safety.py tests/test_relations.py tests/test_sql_reflection.py tests/test_concurrency.py tests/test_filters.py tests/test_diagram.py tests/sqlmodel -q
+  uv run --group database-check pytest tests/test_adapters.py tests/test_adapter_safety.py tests/test_relations.py tests/test_sql_reflection.py tests/test_sql_junctions.py tests/test_concurrency.py tests/test_filters.py tests/test_diagram.py tests/sqlmodel -q
 ```
 
 Для MySQL нужен URL `mysql://`. Тесты создают и удаляют свои таблицы; запускайте их
@@ -132,6 +132,11 @@ asyncpg 0.32.0 с PostgreSQL 16, а также расширенные контр
 ввод. Ожидаемые ошибки данных и переполнения скрывают подробности БД, а запись откатывается.
 Поля пользовательских адаптеров не ограничены, пока адаптер не укажет границы. Точность
 и остальные ограничения самой БД продолжают действовать.
+
+В SQLite ключ `INTEGER PRIMARY KEY` хранит знаковые 64-битные числа. SQL reflection
+и SQLAlchemy с привязанной к движку фабрикой `sessionmaker` или `async_sessionmaker`
+принимают этот диапазон для первичных и внешних ключей SQLite типа `Integer` / `INTEGER`.
+Если у собственной фабрики нельзя определить движок, действуют границы объявленного типа.
 
 ## Проекции на стороне БД
 

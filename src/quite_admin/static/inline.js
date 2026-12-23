@@ -1,6 +1,6 @@
 /* Same-origin, permission-checked single-field edits. Values stay in the dialog. */
 (function () {
-  function enhance(scope = document, request = window.fetch.bind(window)) {
+  function enhance(scope = document, request = window.fetch.bind(window), renderListing) {
   const dialog=scope.querySelector('[data-inline-dialog]');
   if(!dialog)return () => {};
   const form=dialog.querySelector('form'),host=dialog.querySelector('[data-inline-control]');
@@ -17,7 +17,7 @@
     const body=new URLSearchParams({__csrf:model.csrf,__revision:model.revision,[model.name]:value});
     const response=await request(endpoint,{method:'POST',credentials:'same-origin',headers:{Accept:'application/json'},body});
     const result=response.headers.get('content-type')?.includes('application/json')?await response.json():null;
-    if(!response.ok)throw new Error(result?.errors?Object.values(result.errors).join(' '):messages.error);
+    if(!response.ok||!result?.cells)throw new Error(result?.errors?Object.values(result.errors).join(' '):messages.error);
     return result;
   }
   function updateRow(row,result){
@@ -49,31 +49,105 @@
       for(const link of row.querySelectorAll('.record-row-link'))link.setAttribute('aria-label',result.label_record);
   }
   const status=scope.querySelector('[data-list-save-status]');
-  for(const group of scope.querySelectorAll('[data-toggle-endpoint]')){
-    let saving=false;
-    const toggle=group.querySelector('[data-list-switch]'),nil=group.querySelector('[data-list-null]');
-    async function setValue(value){
-      if(saving)return;saving=true;toggle.disabled=true;if(nil)nil.disabled=true;status.hidden=true;
-      try{
-        const state=await readField(group.dataset.toggleEndpoint);
-        // The displayed state must still match before choosing a new value.
-        // The signed revision then protects the subsequent write atomically.
-        const displayed=group.dataset.value==='null'?'':group.dataset.value;
-        const actual=state.raw_boolean===null?'':state.raw_boolean?'true':'false';
-        if(actual!==displayed)throw new Error(messages.conflict);
-        const result=await saveField(group.dataset.toggleEndpoint,state,value);
-        updateRow(group.closest('tr'),result);
-      }catch(e){status.textContent=e.message||messages.error;status.hidden=false;}
-      finally{saving=false;toggle.disabled=false;if(nil)nil.disabled=false;}
-    }
-    toggle.addEventListener('click',()=>setValue(group.dataset.value==='true'?'false':'true'));
-    nil?.addEventListener('click',()=>setValue(group.dataset.value==='null'?'false':''));
-  }
+  const list=scope.querySelector('.record-list');
+  const search=list.querySelector('input[name=q]');
   let source,model,control,busy=false,controller,cleanup;
+  function enableControls(root){
+    for(const toggle of root.querySelectorAll('[data-toggle-endpoint] [data-list-switch]'))toggle.disabled=false;
+    for(const button of root.querySelectorAll('[data-inline-endpoint], [data-list-null]'))button.hidden=false;
+  }
+  async function refreshRows(button){
+    // Re-run the actual query. Local sorting/filtering cannot account for
+    // adapter semantics, hooks, cursor boundaries or rows on other pages.
+    let html;
+    if(renderListing)html=renderListing();
+    else{
+      const response=await request(location.href,{mode:'same-origin',cache:'no-store'});
+      if(!response.ok)throw new Error(messages.refresh);
+      if(response.redirected){
+        // An edit can empty the last page. Follow the server's canonical
+        // page so navigation and bulk actions use its URL as well.
+        if(new URL(response.url).pathname!==location.pathname)throw new Error(messages.refresh);
+        location.replace(response.url);
+        return;
+      }
+      html=await response.text();
+    }
+    const page=new DOMParser().parseFromString(html,'text/html');
+    const table=page.querySelector('.list-table-scroll table');
+    const count=page.querySelector('.record-count'),pages=page.querySelector('.record-list > .pagination');
+    if(!table||!count||!pages)throw new Error(messages.refresh);
+    if(!list.isConnected)return;
+    const selected=new Set([...list.querySelectorAll('[data-bulk-key]:checked')].map(box=>box.value));
+    for(const box of table.querySelectorAll('[data-bulk-key]'))box.checked=selected.has(box.value);
+    enableControls(table);
+    window.quiteAdminEnhanceValues?.(table);
+    list.querySelector('.list-table-scroll table').replaceWith(table);
+    scope.querySelector('.record-count').replaceWith(count);
+    list.querySelector('.pagination').replaceWith(pages);
+    list.dispatchEvent(new Event('quite-admin:rows-changed'));
+    if(button.dataset.inlineEndpoint){
+      return [...table.querySelectorAll('[data-inline-endpoint]')].find(
+        item=>item.dataset.inlineEndpoint===button.dataset.inlineEndpoint
+      ) || search;
+    }
+    const endpoint=button.closest('[data-toggle-endpoint]').dataset.toggleEndpoint;
+    const group=[...table.querySelectorAll('[data-toggle-endpoint]')].find(item=>item.dataset.toggleEndpoint===endpoint);
+    return group?.querySelector(button.matches('[data-list-null]')?'[data-list-null]':'[data-list-switch]') || search;
+  }
+  async function applySaved(button,result){
+    if(!list.isConnected)return;
+    let stale=result.refresh_required;
+    if(list.querySelector('.active-filters, .list-query-form [name=sort], th[aria-sort]')){
+      try{return await refreshRows(button);}
+      catch{
+        // We cannot confirm that this record still belongs to the result.
+        const selected=button.closest('tr').querySelector('[data-bulk-key]:checked');
+        if(selected){
+          selected.checked=false;
+          list.dispatchEvent(new Event('quite-admin:rows-changed'));
+        }
+        stale=true;
+      }
+    }
+    updateRow(button.closest('tr'),result);
+    if(stale){
+      status.textContent=messages.refresh;
+      status.hidden=false;
+    }
+    return button;
+  }
+  async function setValue(button,group){
+    const toggle=group.querySelector('[data-list-switch]'),nil=group.querySelector('[data-list-null]');
+    const value=button===nil?(group.dataset.value==='null'?'false':''):(group.dataset.value==='true'?'false':'true');
+    const focused=document.activeElement===button;
+    let target=button;
+    busy=true;toggle.disabled=true;if(nil)nil.disabled=true;status.hidden=true;
+    try{
+      const state=await readField(group.dataset.toggleEndpoint);
+      // The displayed state must still match before choosing a new value.
+      // The signed revision then protects the subsequent write atomically.
+      const displayed=group.dataset.value==='null'?'':group.dataset.value;
+      const actual=state.raw_boolean===null?'':state.raw_boolean?'true':'false';
+      if(actual!==displayed)throw new Error(messages.conflict);
+      const result=await saveField(group.dataset.toggleEndpoint,state,value);
+      target=await applySaved(button,result);
+    }catch(e){status.textContent=e.message||messages.error;status.hidden=false;}
+    finally{
+      busy=false;toggle.disabled=false;if(nil)nil.disabled=false;
+      if(focused&&document.activeElement===document.body)target?.focus();
+    }
+  }
   function close(){if(!busy){controller?.abort();cleanup?.();cleanup=null;dialog.close();source?.focus();}}
   cancel.addEventListener('click',close);
   dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
-  for(const button of scope.querySelectorAll('[data-inline-endpoint]'))button.addEventListener('click',async()=>{
+  list.addEventListener('click',async event=>{
+    const button=event.target.closest('[data-inline-endpoint], [data-list-switch], [data-list-null]');
+    if(!button||busy||button.disabled)return;
+    const group=button.closest('[data-toggle-endpoint]');
+    if(group)return setValue(button,group);
+    if(!button.dataset.inlineEndpoint)return;
+    status.hidden=true;
     cleanup?.();cleanup=null;source=button;model=null;host.replaceChildren();error.textContent='';title.textContent=messages.loading;
     save.disabled=true;dialog.showModal();controller=new AbortController();
     try{
@@ -87,12 +161,13 @@
       save.disabled=false;
     }catch(e){if(e.name!=='AbortError')error.textContent=messages.error;}
   });
+  enableControls(list);
   form.addEventListener('submit',async e=>{
     e.preventDefault();if(!model||busy)return;
     busy=true;save.disabled=true;cancel.disabled=true;error.textContent='';
     try{
       const result=await saveField(source.dataset.inlineEndpoint,model,control.value);
-      updateRow(source.closest("tr"), result);
+      source=await applySaved(source,result);
       busy=false;close();
     }catch(e){error.textContent=e.message||messages.error;}
     finally{busy=false;save.disabled=false;cancel.disabled=false;}

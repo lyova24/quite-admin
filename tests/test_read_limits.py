@@ -191,27 +191,46 @@ async def test_relationship_reads_and_batches_share_the_read_deadline(related_ba
         assert (await client.get(path)).status_code == 200
 
 
-async def test_async_discovery_obeys_read_deadline(web_backend, auth):
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_async_discovery_obeys_read_deadline(web_backend, auth, framework):
     native, _ = web_backend
     blocked = True
 
     class Discovery(DelegatingAdapter):
+        calls = 0
+
         async def discover(self):
+            self.calls += 1
             if blocked:
                 await asyncio.Event().wait()
             return self.delegate.discover()
 
+    adapter = Discovery(native)
     admin = Admin(
         auth=auth,
         secret_key="s" * 32,
-        adapters=[Discovery(native)],
+        adapters=[adapter],
+        secure_cookies=False,
+        history_enabled=False,
         query_timeout=0.01,
         max_concurrent_reads=1,
     )
     with pytest.raises(QueryTimeout):
         await admin.resources()
-    blocked = False
-    assert "items" in await admin.resources()
+    host = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(admin, "mount_" + framework)(host)
+    async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+        await login(client)
+        for path in ("/admin/", "/admin/models/items/"):
+            start = adapter.calls
+            response = await client.get(path)
+            assert response.status_code == 504
+            assert "timed out" in response.text
+            assert adapter.calls == start + 1
+        blocked = False
+        admin._read_limits.timeout = 2
+        assert "items" in await admin.resources()
+        assert (await client.get("/admin/models/items/")).status_code == 200
 
 
 async def test_delegating_adapter_keeps_native_windows_without_bypassing_read_policies(backend):

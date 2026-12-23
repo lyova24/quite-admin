@@ -38,17 +38,24 @@ The current identity is available as `request.state.identity` and as `identity` 
 Permissions apply to both rendered controls and direct requests:
 
 ```python
+from quite_admin import ModelOptions
+
 async def can_access(request, identity, action):
     return "admin" in identity.roles or action in {"list", "view"}
 
 admin.register(User, options=ModelOptions(permission=can_access))
 ```
 
-Actions are `list`, `view`, `create`, `edit` and `delete`.
-The [activity history](storage.md) section additionally supports `history_permission`;
-history and user search preserve current table `list`/`view` permissions.
-These permissions apply to an entire table. Implement row filtering and tenant
-isolation inside a custom adapter; hiding a button does not constrain its underlying query.
+Actions are `list`, `view`, `create`, `edit` and `delete`. These permissions apply to
+an entire table. Enforce row-level restrictions and tenant isolation in your
+[adapter](custom-adapters.md) for both reads and writes.
+
+[Activity history](storage.md) and its user lookup read from a separate store.
+They check current table permissions (`list` and `view`) but do not apply the
+adapter's row filters. If tenants share tables and a history namespace, restrict
+`history_permission` to users allowed to review all tenants' events or disable
+history with `history_enabled=False`. For separate journals, use a separate
+`Admin` instance and storage namespace per tenant.
 
 ## Sessions
 

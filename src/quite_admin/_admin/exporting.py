@@ -8,6 +8,7 @@ from anyio import to_thread
 from starlette.exceptions import HTTPException
 
 from .. import exports
+from ..pagination import WindowAdapter, window_fields
 from ..relations import BatchRelationAdapter
 
 
@@ -56,17 +57,32 @@ class ExportViews:
         source_columns = {item["field"].name for item in columns if item["editor"] is None}
         if editors:
             source_columns.update(item.name for item in resource.schema.primary_keys)
-        result = await self._read(
-            resource.adapter.list,
-            resource.model,
-            replace(
-                query,
-                offset=0,
-                limit=cap,
-                columns=tuple(name for name in resource.schema.by_name if name in source_columns),
-            ),
+        # Databases disagree on the placement of NULLs in offset queries. For
+        # nullable cursor sorts, use the same NULL-last window as the listing.
+        use_window = (
+            resource.options.pagination == "cursor"
+            and query.order_by is not None
+            and resource.schema.by_name[query.order_by].nullable
+            and getattr(resource.adapter, "supports_window_sorting", False)
+            and isinstance(resource.adapter, WindowAdapter)
         )
-        if result.total > cap:
+        if use_window:
+            source_columns.update(item.name for item in window_fields(resource.schema, query))
+        query = replace(
+            query,
+            offset=0,
+            limit=cap,
+            columns=tuple(name for name in resource.schema.by_name if name in source_columns),
+        )
+        if use_window:
+            result = await self._read(
+                resource.adapter.list_window, resource.model, query, after=None, before=None
+            )
+            exceeds_limit = result.has_next or len(result.records) > cap
+        else:
+            result = await self._read(resource.adapter.list, resource.model, query)
+            exceeds_limit = result.total > cap
+        if exceeds_limit:
             raise HTTPException(413, f"Export exceeds {cap} records. Narrow the filters.")
         rows = []
         links = 0

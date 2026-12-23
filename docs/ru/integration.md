@@ -14,7 +14,7 @@ lifespan и его state. Бизнес-движки и ресурсы адапт
 
 ## Без привязки к ORM: SQL reflection
 
-Установка из исходников:
+Для установки из исходников с поддержкой SQLAlchemy и FastAPI выполните в каталоге проекта
 
 ```bash
 pip install -e '.[sqlalchemy,fastapi]'
@@ -115,7 +115,7 @@ app = Litestar(route_handlers=[admin.litestar_route("/admin")])
 ```
 
 Работают вложенные routers, mount-пути и ASGI `root_path` для reverse proxy.
-Админка является отдельным ASGI-приложением.
+Сессия админки изолирована от сессии основного приложения.
 
 ## GINO
 
@@ -135,10 +135,17 @@ adapter = GinoAdapter(db)  # Существующий экземпляр gino.Gi
 ```python
 from quite_admin.adapters.tortoise import TortoiseAdapter
 
-# Tortoise.init() выполняется в lifespan основного приложения.
-# Обнаружение произойдёт после startup, при первом запросе.
 adapter = TortoiseAdapter(apps=("models",))
 ```
+
+Вызовите `Tortoise.init()` в lifespan приложения. Обнаружение происходит при первом
+запросе после авторизации, когда уже доступны поля внешних ключей.
+Tortoise выполняет запросы асинхронно через соединение модели.
+
+Параметр `models` добавляет модели к найденным через `apps`. При значении
+по умолчанию `apps=None` адаптер просматривает все зарегистрированные приложения
+Tortoise, даже если передать `models=[]`. Чтобы открыть только `User` и `Order`,
+импортируйте эти модели и используйте `TortoiseAdapter(apps=(), models=[User, Order])`.
 
 ```python
 from quite_admin.adapters.peewee import PeeweeAdapter
@@ -148,7 +155,7 @@ adapter = PeeweeAdapter(base=ProjectBaseModel)
 
 Для Peewee используйте файловую SQLite или серверную БД: обычная `:memory:`
 не разделяется между потоками. Подключение и транзакция создаются и закрываются
-в одном worker thread. Tortoise выполняет запросы асинхронно через соединение модели.
+в одном worker thread.
 
 Общие [настройки таблиц](configuration.md) работают с любым адаптером. Для другой ORM реализуйте [Adapter](custom-adapters.md).
 

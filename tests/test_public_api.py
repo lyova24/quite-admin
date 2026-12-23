@@ -3,6 +3,7 @@
 import inspect
 import subprocess
 import sys
+from typing import Literal
 
 import pytest
 from fastapi import FastAPI
@@ -86,9 +87,38 @@ async def test_legacy_ui_macro_overrides_do_not_require_new_rail_macros(auth, tm
             assert 'aria-label="Home"' in page.text
 
 
-def test_guard_rejects_removed_export(monkeypatch):
-    monkeypatch.setattr(quite_admin, "__all__", [n for n in quite_admin.__all__ if n != "Field"])
-    assert any("removed public exports ['Field']" in error for error in check())
+@pytest.mark.parametrize("name", ["Field", "Activity", "AdminStore", "HistoryLevel"])
+def test_guard_rejects_removed_export(monkeypatch, name):
+    monkeypatch.setattr(quite_admin, "__all__", [n for n in quite_admin.__all__ if n != name])
+    assert check() == [f"quite_admin: removed public exports ['{name}']"]
+
+
+def test_guard_rejects_removing_history_levels(monkeypatch):
+    monkeypatch.setattr(quite_admin, "HistoryLevel", Literal["changes", "all"])
+    assert "quite_admin:HistoryLevel: removed literal values" in check()
+
+
+@pytest.mark.parametrize("parameter", ["storage", "query_timeout", "check_for_updates"])
+def test_guard_rejects_removing_admin_options_from_090(monkeypatch, parameter):
+    original = inspect.signature(Admin)
+    remaining = [p for p in original.parameters.values() if p.name != parameter]
+    monkeypatch.setattr(
+        Admin, "__signature__", original.replace(parameters=remaining), raising=False
+    )
+    assert f"quite_admin:Admin: removed parameter {parameter}" in check()
+
+
+def test_guard_checks_optional_capabilities_on_native_adapters(monkeypatch):
+    from quite_admin.adapters.sql import SQLAdapter
+
+    monkeypatch.setattr(SQLAdapter, "supports_window_sorting", False)
+    monkeypatch.setattr(SQLAdapter, "related_batch", None)
+    assert check() == []
+    errors = check(profile="modern")
+    assert any(
+        "SQLAdapter.supports_window_sorting: removed adapter capability" in e for e in errors
+    )
+    assert any("SQLAdapter: removed methods member related_batch" in e for e in errors)
 
 
 @pytest.mark.parametrize("member", ["method", "property", "attribute"])

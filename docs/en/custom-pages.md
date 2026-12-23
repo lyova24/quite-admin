@@ -1,6 +1,8 @@
 # Custom pages and templates
 
-Provide a template directory and register a page:
+To display an order count, supply your application's asynchronous `reports.count_orders()`
+and [permission callback](authentication.md). Set the template directory and register
+the page before mounting the admin.
 
 ```python
 from quite_admin import Admin, Page
@@ -16,7 +18,7 @@ admin.add_page(Page(
 ))
 ```
 
-Create `templates/reports.html`:
+Save the following template as `templates/reports.html`.
 
 ```html
 {% extends "quite_admin/base.html" %}
@@ -53,5 +55,6 @@ global table search and pinned/recent tables. Built-in filter editors, relations
 pickers and the database schema use narrowly scoped SHA-256 hashes and SRI on the pages that need them; inline scripts and arbitrary
 same-origin scripts remain blocked. Custom pages do not inherit field/filter/schema script permissions.
 
-The source checkout includes `examples/templates/report.html` and its context callback
-in `examples/common.py` as a complete custom-page example.
+The integration test `test_custom_templates_pages_are_authenticated` in
+`tests/test_web.py` creates a template, registers a page and checks authentication,
+permissions and HTML escaping.

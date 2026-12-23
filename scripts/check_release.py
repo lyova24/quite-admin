@@ -4,6 +4,7 @@ import argparse
 import ast
 import re
 import tomllib
+from datetime import date
 from pathlib import Path
 
 
@@ -35,14 +36,21 @@ def check(root: Path, tag: str | None = None) -> tuple[str, str]:
         raise ValueError("The UI must display the package version from the template context.")
     changelog = (root / "CHANGELOG.md").read_text()
     match = re.search(
-        rf"^## {re.escape(version)}(?P<heading>[^\n]*)\n(?P<notes>.*?)(?=^## |\Z)",
+        rf"^## {re.escape(version)}(?=[ \t]|$)(?P<heading>[^\n]*)\n(?P<notes>.*?)(?=^## |\Z)",
         changelog,
         re.MULTILINE | re.DOTALL,
     )
     if match is None or not match["notes"].strip():
         raise ValueError("The release needs a nonempty versioned changelog section.")
-    if tag is not None and "unreleased" in match["heading"].casefold():
-        raise ValueError("Finalize the changelog date before creating the release tag.")
+    if tag is not None:
+        message = "Finalize the changelog date as YYYY-MM-DD before creating the release tag."
+        release_date = re.fullmatch(r"— (\d{4}-\d{2}-\d{2})", match["heading"].strip())
+        if release_date is None:
+            raise ValueError(message)
+        try:
+            date.fromisoformat(release_date[1])
+        except ValueError as exc:
+            raise ValueError(message) from exc
     return version, match["notes"].strip() + "\n"
 
 

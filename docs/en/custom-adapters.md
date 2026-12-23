@@ -162,8 +162,9 @@ async def save_checked(self, model, key, values, selections, *, guard):
         return await edit.save(values, selections)
 ```
 
-This is a service-boundary example: `edit_transaction` and its methods belong to the
-application. `guard` is a public `WriteGuard`. A failed check raises
+The application supplies `edit_transaction` and its methods. The adapter's
+`relation_target(model, name)` helper looks up the target model for a relationship.
+`guard` is a public `WriteGuard`. A failed check raises
 `quite_admin.concurrency.StaleRecord` (a `Conflict`); rollback the whole operation.
 Reading and checking before a separate update is insufficient: another writer could
 change the record between them. A row lock, serialized transaction or equivalent

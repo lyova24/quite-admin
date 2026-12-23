@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from sqlalchemy import String, and_, delete, false, func, insert, or_, select, update
+from sqlalchemy import String, and_, false, func, insert, or_, select, update
 
 from quite_admin.concurrency import check_record, check_relation, guarded
 from quite_admin.errors import Conflict, NotFound
@@ -14,7 +14,7 @@ from ._queries import ordering as order_expressions
 from ._queries import predicates
 from ._relations import validate_selections
 from ._sql_batch import batch_statement
-from ._sql_metadata import SQLRelationMetadata
+from ._sql_metadata import SQLRelationMetadata, junction_changes
 
 
 class SQLRelations(SQLRelationMetadata):
@@ -222,52 +222,33 @@ class SQLRelations(SQLRelationMetadata):
                     dict(row)
                     for row in connection.execute(self._linked_statement(link, parent)).mappings()
                 ]
+                if link.through is not None:
+                    for statement in junction_changes(link, parent, previous, rows):
+                        connection.execute(statement)
+                    continue
                 target = link.relation.target
                 keys = tuple(c.name for c in target.primary_key.columns)
                 selected = {tuple(row[k] for k in keys) for row in rows}
                 removed = [row for row in previous if tuple(row[k] for k in keys) not in selected]
                 if removed and not link.relation.can_detach:
                     raise Conflict("This relationship cannot be detached.")
-                if link.through is not None:
-                    condition = and_(
-                        *(
-                            link.through.c[column] == parent[local]
-                            for column, local in zip(link.through_local, link.local, strict=True)
-                        )
+                for row in removed:
+                    connection.execute(
+                        update(target)
+                        .where(self._where(target, {k: row[k] for k in keys}))
+                        .values(**dict.fromkeys(link.remote))
                     )
-                    connection.execute(delete(link.through).where(condition))
-                    for row in rows:
-                        data = {
-                            column: parent[local]
-                            for column, local in zip(link.through_local, link.local, strict=True)
-                        }
-                        data.update(
-                            {
-                                column: row[remote]
-                                for column, remote in zip(
-                                    link.through_remote, link.remote, strict=True
-                                )
+                for row in rows:
+                    connection.execute(
+                        update(target)
+                        .where(self._where(target, {k: row[k] for k in keys}))
+                        .values(
+                            **{
+                                remote: parent[local]
+                                for local, remote in zip(link.local, link.remote, strict=True)
                             }
                         )
-                        connection.execute(insert(link.through).values(**data))
-                else:
-                    for row in removed:
-                        connection.execute(
-                            update(target)
-                            .where(self._where(target, {k: row[k] for k in keys}))
-                            .values(**dict.fromkeys(link.remote))
-                        )
-                    for row in rows:
-                        connection.execute(
-                            update(target)
-                            .where(self._where(target, {k: row[k] for k in keys}))
-                            .values(
-                                **{
-                                    remote: parent[local]
-                                    for local, remote in zip(link.local, link.remote, strict=True)
-                                }
-                            )
-                        )
+                    )
             return parent
 
         return await self._run(operation, write=True)

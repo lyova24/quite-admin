@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1 — 2026-12-23
+
+- Preserve unchanged many-to-many links and their dependent rows in SQL reflection and GINO. Reject conflicting shared key columns before a selection can change another owner's links. The whole save rolls back on conflict.
+- Clear the model default checkbox when entering a value. Preserve empty strings and line endings in unchanged built-in text controls when editing another field.
+- Refresh filtered, searched and sorted lists after inline edits, keep only visible selections and restore keyboard focus. Pause automatic search while editing. If label lookup times out after a successful write, report the save and suggest refreshing the list.
+- Fix cursor navigation on Boolean columns, keep NULL values last in sorted cursor exports and recover from an empty last page after deletion. Accept signed 64-bit SQLite INTEGER keys in reflection and bound SQLAlchemy session factories.
+- Return a single 504 response when table discovery times out. Avoid retrying the same lookup while drawing the error page.
+- Align installation examples and both documentation languages with the 0.9 series. Check the 0.9 API alongside 0.4, validate release dates and source archive contents, and update documentation dependencies.
+
 ## 0.9.0 — 2026-12-11
 
 - Show an indicator beside the profile avatar when PyPI has a newer stable release compatible with the server's Python version. The profile shows the installed and available versions and links to the release notes.

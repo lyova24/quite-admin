@@ -1,7 +1,7 @@
 import {renderValue} from './values.mjs';
 
 export function inlineDialog(t, e) {
-  const messages = {none:t("None"),loading:t("Loading…"),error:t("Unable to save. Review permissions or reload the list."),conflict:t("The record changed. Reload the list before switching again.")};
+  const messages = {none:t("None"),loading:t("Loading…"),error:t("Unable to save. Review permissions or reload the list."),refresh:t("Changes saved. Reload the list to refresh the results."),conflict:t("The record changed. Reload the list before switching again.")};
   return `<p data-list-save-status class="field-error" role="status" aria-live="polite" hidden></p><dialog class="inline-dialog" data-inline-dialog data-messages="${e(JSON.stringify(messages))}"><form method="dialog"><h2 id="inline-title"></h2><div data-inline-control></div><p data-inline-error class="field-error" role="alert"></p><div class="button-group"><button type="button" class="button secondary" data-inline-cancel>${e(t('Cancel'))}</button><button type="submit" class="button primary" data-inline-save>${e(t('Save changes'))}</button></div></form></dialog>`;
 }
 export const inlineEndpoint = (slug, key, field) => "./demo-inline?" + new URLSearchParams({slug,key,field});

@@ -19,6 +19,10 @@ Module._load = function (request, parent, isMain) {
     return exported.default ?? exported;
   }
   const exported = load.call(this, request, parent, isMain);
+  // css-select 5 still expects the isTag re-export removed by domutils 4.
+  if (request === 'domutils' && !exported.isTag) {
+    return {...exported, isTag: require('domhandler').isTag};
+  }
   // source-map-resolve expects the historical CommonJS function export.
   return request === 'decode-uri-component' ? exported.default ?? exported : exported;
 };

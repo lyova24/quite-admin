@@ -87,7 +87,10 @@ class Rendering:
         identity = getattr(request.state, "identity", None)
         resources = []
         pages = []
-        if identity is not None:
+        # Discovery may itself have timed out. Rendering the timeout page must
+        # not repeat that read or invoke navigation callbacks against the same DB.
+        load_navigation = identity is not None and status != 504
+        if load_navigation:
             resources = [
                 resource
                 for resource in (await self.resources()).values()
@@ -145,7 +148,7 @@ class Rendering:
             "resources": resources,
             **_navigation_context(resources, lambda path: self._url(request, path), self.gettext),
             "pages": pages,
-            "history_allowed": identity is not None and await self._history_allowed(request),
+            "history_allowed": load_navigation and await self._history_allowed(request),
             "csrf": self._csrf(request),
             "display_fields": display_fields,
             "display_value": display_value,
@@ -254,6 +257,7 @@ class Rendering:
             name: self.gettext(name)
             for name in (
                 "True",
+                "Default",
                 "False",
                 "None",
                 "e.g. 42",

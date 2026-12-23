@@ -10,6 +10,11 @@ Supported backends: synchronous/asynchronous SQLAlchemy, synchronous/asynchronou
 Peewee, Tortoise and [GINO 1.0.x / PostgreSQL](gino.md). ORM adapters use native ORM operations; SQL reflection uses database constraints.
 Scalar changes and all submitted relationship changes commit together or roll back together.
 
+SQL reflection and GINO change only added or removed many-to-many links. Renaming a
+product while keeping its tags leaves the existing link rows and their dependents intact.
+If two foreign keys share a column such as `team_id`, select a target with the same
+value. A mismatch returns HTTP 409 and rolls back the entire save.
+
 ```python
 from quite_admin import ModelOptions
 

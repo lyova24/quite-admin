@@ -44,15 +44,21 @@ selected; at most 1,000 records per related table, 10,000 related records overal
 UTF-16-unit text limit. A limit violation returns HTTP 413 rather than a partial file.
 Narrow filters or use CSV for very long cell values. Invalid filters return 422.
 
-Reads can observe concurrent changes: this is not a database snapshot. Built-in adapters load related records in bounded batches,
-using one joined query per relationship. Custom adapters may implement
-`BatchRelationAdapter.related_batch(model, name, keys, limit=...)` from
-`quite_admin.relations`, returning `RelatedBatch` keyed by source record tokens. Set
-`truncated=True` whenever the requested bound may hide more records: the export then
-returns 413. Related exports require this batch capability; there is no per-record fallback.
-Adapters without it expose scalar export columns only. All built-in adapters use batching
-automatically, without configuration. Export has no write side effects, and uses the
-same authentication and read permissions as record browsing.
+Reads can observe concurrent changes. Export leaves business data unchanged and
+uses the same authentication and read permissions as record browsing.
 
 The square download icon beside search opens a compact export panel. Escape or a click
 outside closes it; the panel also works without JavaScript through native disclosure.
+
+## Related columns in custom adapters
+
+Built-in adapters load related records in bounded batches with one joined query per
+relationship. To support related exports in a custom adapter, implement
+`BatchRelationAdapter` from `quite_admin.relations` with the method
+`async def related_batch(self, model, name, keys, *, limit=10001, columns=None)`.
+
+Export passes both keyword arguments. Apply `limit` to the whole batch and return only
+the target fields in `columns` when supplied. Return a `RelatedBatch` mapping each
+source record's `schema.record_key(key)` to its list of related records. Set
+`truncated=True` if the limit may have hidden records. The export then returns 413.
+Adapters without batch support can export only the source table's scalar fields.

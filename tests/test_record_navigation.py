@@ -1,3 +1,4 @@
+import asyncio
 import html
 import re
 from dataclasses import replace
@@ -69,6 +70,37 @@ async def navigation(request, tmp_path, auth):
         yield admin, client
     await admin.aclose()
     engine.dispose()
+
+
+async def test_inline_save_survives_timeout_reading_foreign_key_labels(navigation, monkeypatch):
+    admin, client = navigation
+    resource = (await admin.resources())["entries"]
+    key = resource.schema.record_key({"id": 1})
+    endpoint = f"/nested/admin/models/entries/{key}/inline/name"
+    initial = (await client.get(endpoint)).json()
+    assert initial["cells"]["person_id"]["related"]["href"]
+    read_list = resource.adapter.list
+
+    async def delayed_labels(model, query):
+        if model.name == "people":
+            await asyncio.Event().wait()
+        return await read_list(model, query)
+
+    monkeypatch.setattr(resource.adapter, "list", delayed_labels)
+    monkeypatch.setattr(admin._read_limits, "timeout", 0.1)
+    saved = await client.post(
+        endpoint,
+        data={"__csrf": initial["csrf"], "__revision": initial["revision"], "name": "Revised"},
+    )
+    assert saved.status_code == 200
+    result = saved.json()
+    assert result["refresh_required"] is True
+    assert result["cells"]["person_id"]["related"] is None
+    assert result["cells"]["person_id"]["text"] == "1"
+    assert result["cells"]["name"]["text"] == "Revised"
+    assert (await client.get(endpoint)).status_code == 504
+    monkeypatch.setattr(resource.adapter, "list", read_list)
+    assert (await client.get(endpoint)).json()["value"] == "Revised"
 
 
 async def test_related_record_returns_to_exact_source_listing_through_form_flows(navigation):

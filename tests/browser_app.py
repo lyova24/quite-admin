@@ -281,3 +281,28 @@ updates_admin = Admin(
     history_enabled=False,
 )
 updates_admin.mount_fastapi(app, "/tools/updates")
+
+defaults = Table(
+    "defaults",
+    MetaData(),
+    Column("id", Integer, primary_key=True),
+    Column("title", String(40), nullable=False, server_default="Untitled"),
+    Column("active", Boolean, nullable=False, server_default="0"),
+    Column("approved", Boolean, server_default="1"),
+    Column("count", Integer, nullable=False, server_default="15"),
+    Column("day", Date, nullable=False, server_default="2026-01-02"),
+    Column("moment", DateTime, server_default="2026-01-02 12:00:00"),
+    Column("payload", JSON, server_default="{}"),
+    Column("body", Text),
+)
+defaults.create(engine)
+defaults_admin = Admin(
+    auth=PasswordAuth.single_user("admin", "browser-test-password"),
+    secret_key="browser-defaults-fixture-" * 3,
+    secure_cookies=False,
+    check_for_updates=False,
+    session_cookie="defaults_session",
+    history_enabled=False,
+    adapters=[SQLAdapter(engine, include_tables=("defaults",))],
+)
+defaults_admin.mount_fastapi(app, "/defaults")

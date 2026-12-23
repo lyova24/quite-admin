@@ -15,29 +15,34 @@
   document.addEventListener('click', e => {for(const panel of panels)if(!panel.contains(e.target))panel.open=false;}, {signal:lifetime.signal});
   const bulk = scope.querySelector('[data-bulk-form]');
   if (bulk) {
-    const boxes = [...scope.querySelectorAll('[data-bulk-key]')];
-    const all = scope.querySelector('[data-bulk-all]');
+    const list = bulk.closest('.record-list');
     const count = bulk.querySelector('[data-bulk-count]');
     const label = count.dataset.label;
     const submit = bulk.querySelector('button[type=submit]');
     const panel = bulk.closest('[data-bulk-panel]');
     const badge = panel?.querySelector('[data-bulk-selected]');
-    const update = () => {
+    const update = event => {
+      const boxes = [...list.querySelectorAll('[data-bulk-key]')];
+      const all = list.querySelector('[data-bulk-all]');
+      if (all && event?.target === all) for (const box of boxes) box.checked = all.checked;
       const selected = boxes.filter(box => box.checked).length;
       count.textContent = label.replace('{count}', String(selected));
       submit.disabled = !selected;
-      if (panel) panel.dataset.selected = String(selected > 0);
+      if (panel) { panel.hidden = !boxes.length; panel.dataset.selected = String(selected > 0); }
       if (badge) { badge.textContent = String(selected); badge.hidden = !selected; }
-      if (all) { all.checked = selected === boxes.length; all.indeterminate = selected > 0 && selected < boxes.length; }
+      if (all) { all.disabled = false; all.checked = selected === boxes.length; all.indeterminate = selected > 0 && selected < boxes.length; }
     };
-    for (const box of boxes) box.addEventListener('change', update);
-    if (all) { all.disabled = false; all.addEventListener('change', () => {for(const box of boxes)box.checked=all.checked;update();}); }
+    list.addEventListener('change', event => {
+      if (event.target.matches('[data-bulk-key], [data-bulk-all]')) update(event);
+    });
+    list.addEventListener('quite-admin:rows-changed', update);
     update();
   }
   const form = scope.querySelector('.list-query-form');
   if (!form) return () => lifetime.abort();
   const input = form.querySelector('input[name=q]');
   if (!input) return () => lifetime.abort();
+  const editor = scope.querySelector('[data-inline-dialog]');
   bulk?.addEventListener('submit', () => clearTimeout(timer));
   const initial = input.value;
   const key = 'quite-admin:search-focus:' + storageKey;
@@ -46,7 +51,7 @@
   } catch (_) { /* Storage can be disabled. */ }
   function submit() {
     clearTimeout(timer);
-    if (composing || input.value === initial) return;
+    if (composing || editor?.open || input.value === initial) return;
     try { sessionStorage.setItem(key,'1'); } catch (_) { /* Optional focus restoration. */ }
     form.requestSubmit();
   }
@@ -56,7 +61,12 @@
   input.addEventListener('keydown', e => {if(e.key==='Enter' && !composing){e.preventDefault();submit();}});
   form.addEventListener('submit', () => clearTimeout(timer));
   form.addEventListener('quite-admin:filter-open', () => clearTimeout(timer));
-  form.addEventListener('quite-admin:filter-close', () => {if(input.value!==initial)timer=setTimeout(submit,900);});
+  function resumeSearch() {
+    clearTimeout(timer);
+    if (input.value !== initial) timer = setTimeout(submit, 900);
+  }
+  form.addEventListener('quite-admin:filter-close', resumeSearch);
+  editor?.addEventListener('close', resumeSearch, {signal:lifetime.signal});
   const exporter = scope.querySelector('.export-panel');
   if (exporter) {
     exporter.querySelector('form').addEventListener('submit', () => {

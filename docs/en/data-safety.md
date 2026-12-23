@@ -110,7 +110,7 @@ a **disposable** local database named `quite_admin_test`, then:
 ```bash
 uv sync --locked --group database-check
 QUITE_ADMIN_TEST_DATABASE_URL='postgresql://quite_admin:local-test-password@127.0.0.1:55432/quite_admin_test' \
-  uv run --group database-check pytest tests/test_adapters.py tests/test_adapter_safety.py tests/test_relations.py tests/test_sql_reflection.py tests/test_concurrency.py tests/test_filters.py tests/test_diagram.py tests/sqlmodel -q
+  uv run --group database-check pytest tests/test_adapters.py tests/test_adapter_safety.py tests/test_relations.py tests/test_sql_reflection.py tests/test_sql_junctions.py tests/test_concurrency.py tests/test_filters.py tests/test_diagram.py tests/sqlmodel -q
 ```
 
 Use a `mysql://` URL for MySQL. Tests create and drop their tables; run them serially.
@@ -135,6 +135,11 @@ value. Out-of-range form/filter input returns 422 and preserves entered values. 
 SQL data/overflow errors are sanitized, and failed writes roll back. Custom fields remain
 unbounded unless their adapter supplies bounds. Database precision and other constraints
 still apply.
+
+SQLite stores `INTEGER PRIMARY KEY` values as signed 64-bit integers. SQL reflection
+and SQLAlchemy with an engine-bound `sessionmaker` or `async_sessionmaker` accept this
+range for SQLite `Integer` / `INTEGER` primary and foreign keys. A custom factory without
+a known bind retains the declared type bounds.
 
 ## Database projections
 

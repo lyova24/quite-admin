@@ -32,6 +32,14 @@ test('demo shares inline controls and records persisted before/after values',asy
   expect(errors).toEqual([]);
 });
 
+test('demo inline toggles refresh the active filter from the local store',async ({page})=>{
+  await page.goto('/#/models/products/?f.active.eq=true');
+  const row=page.getByRole('row').filter({hasText:'Everyday notebook'});
+  await row.getByRole('switch',{name:'Active',exact:true}).press('Space');
+  await expect(row).toHaveCount(0);
+  await expect(page.locator('#demo-search input[name=q]')).toBeFocused();
+});
+
 test('demo forms preserve microseconds and show JSON, TEXT and nullable boolean',async ({page})=>{
   await page.goto('/#/models/schedules/');
   await page.locator('.record-row-link').first().click();

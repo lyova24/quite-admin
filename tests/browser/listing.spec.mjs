@@ -104,6 +104,69 @@ test('debounced main search pauses while the filter dialog is open', async ({pag
   expect(new URL(page.url()).searchParams.get('q')).toBe('Alex');
 });
 
+test('debounced main search keeps an inline draft until the editor closes', async ({page})=>{
+  await page.locator('#search').fill('Alex');
+  await page.locator('[data-inline-endpoint$="/day"]').first().click();
+  await page.locator('#inline-value').fill('2026-11-25');
+  await page.waitForTimeout(1100);
+  await expect(page.locator('#inline-value')).toHaveValue('2026-11-25');
+  expect(new URL(page.url()).search).toBe('');
+  await page.locator('[data-inline-cancel]').click();
+  await page.waitForURL(url=>url.searchParams.get('q')==='Alex');
+  await count(page,3);
+});
+
+test('inline edits refresh filtered and sorted rows, selection and keyboard focus', async ({page})=>{
+  const prefix='inline-'+crypto.randomUUID(), created=[];
+  const create=await page.request.get(listing+'new');
+  const token=(await create.text()).match(/name="__csrf" value="([^"]+)"/)[1];
+  try{
+    for(const day of ['11','12','13']){
+      const saved=await page.request.post(listing+'new',{form:{
+        __csrf:token,name:prefix+'-'+day,active:'true',note:'seed',day:'2026-12-'+day,
+      }});
+      expect(saved.ok()).toBeTruthy();
+      created.push(new URL(saved.url()).pathname);
+    }
+    await page.goto(listing+'?'+new URLSearchParams({q:prefix,'f.active.eq':'true',sort:'day',limit:'2'}));
+    const rows=page.locator('tbody .record-row');
+    await count(page,3);
+    await page.locator('[data-bulk-all]').check();
+    await rows.first().locator('[data-list-switch]').press('Space');
+    await count(page,2);
+    await expect(page.locator('#search')).toBeFocused();
+    await expect(page.locator('.pagination a')).toHaveCount(0);
+    await expect(page.locator('[data-bulk-selected]')).toHaveText('1');
+    await expect(rows.first()).toContainText(prefix+'-12');
+    await expect(rows.first().locator('[data-bulk-key]')).toBeChecked();
+    await expect(rows.last().locator('[data-bulk-key]')).not.toBeChecked();
+    await rows.first().locator('[data-inline-endpoint$="/day"]').click();
+    await page.locator('#inline-value').fill('2026-12-14');
+    await page.locator('[data-inline-save]').click();
+    await expect(rows.last()).toContainText(prefix+'-12');
+    await expect(rows.last().locator('[data-inline-endpoint$="/day"]')).toBeFocused();
+    await expect(rows.last().locator('[data-bulk-key]')).toBeChecked();
+    await rows.first().locator('[data-bulk-key]').check();
+    await expect(page.locator('[data-bulk-selected]')).toHaveText('2');
+    await expect(page.locator('[data-bulk-all]')).toBeChecked();
+    await page.goto(listing+'?'+new URLSearchParams({q:prefix,'f.active.eq':'true',sort:'day',limit:'1',page:'2'}));
+    await rows.first().locator('[data-list-switch]').press('Space');
+    await page.waitForURL(url=>url.searchParams.get('page')==='1');
+    await count(page,1);
+    await expect(rows.first()).toContainText(prefix+'-13');
+    await rows.first().locator('[data-list-switch]').press('Space');
+    await count(page,0);
+    await expect(page.locator('[data-bulk-panel]')).toBeHidden();
+    await expect(page.locator('#search')).toBeFocused();
+  }finally{
+    for(const path of created){
+      const confirmation=await page.request.get(path+'/delete');
+      const csrf=(await confirmation.text()).match(/name="__csrf" value="([^"]+)"/)[1];
+      expect((await page.request.post(path+'/delete',{form:{__csrf:csrf}})).ok()).toBeTruthy();
+    }
+  }
+});
+
 test('inline values, toggles and stale edits preserve the latest record', async ({page})=>{
   const name='inline-'+crypto.randomUUID();
   const create=await page.request.get(listing+'new');
@@ -113,7 +176,8 @@ test('inline values, toggles and stale edits preserve the latest record', async 
   const toggle=page.locator('[data-list-switch]');await expect(toggle).toHaveAttribute('aria-checked','true');
   const endpoint=await toggle.locator('xpath=ancestor::*[@data-toggle-endpoint]').getAttribute('data-toggle-endpoint');
   const stale=await (await page.request.get(endpoint)).json();
-  await toggle.click();await expect(toggle).toHaveAttribute('aria-checked','false');
+  await toggle.press('Space');await expect(toggle).toHaveAttribute('aria-checked','false');
+  await expect(toggle).toBeFocused();
   const rejected=await page.request.post(endpoint,{form:{__csrf:stale.csrf,__revision:stale.revision,active:'true'}});
   expect(rejected.status()).toBe(409);await expect(toggle).toHaveAttribute('aria-checked','false');
   await page.locator('[data-list-null]').click();await expect(page.locator('[data-list-toggle-control]')).toHaveAttribute('data-value','null');
@@ -122,6 +186,14 @@ test('inline values, toggles and stale edits preserve the latest record', async 
   await expect(page.locator('#inline-value')).toHaveValue('2026-11-30');await page.locator('[data-inline-save]').click();
   await expect(page.locator('[data-inline-dialog]')).not.toBeVisible();
   await expect(page.locator('td[data-list-field=day]')).toContainText('2026-11-30');
+
+  await page.locator('[data-bulk-key]').check();
+  await page.route(page.url(),route=>route.fulfill({status:504}),{times:1});
+  await toggle.press('Space');
+  await expect(page.locator('[data-list-save-status]')).toContainText('Changes saved');
+  await expect(page.locator('[data-bulk-key]')).not.toBeChecked();
+  await expect(toggle).toHaveAttribute('aria-checked','true');
+  await expect(toggle).toBeFocused();
 });
 
 test('cell values open the record while only the pencil opens inline editing', async ({page})=>{
@@ -151,6 +223,9 @@ test('calendar uses the theme and remains usable on a narrow screen', async ({pa
 test('search and filtering still work without JavaScript', async ({browser})=>{
   const context=await browser.newContext({javaScriptEnabled:false});const page=await context.newPage();
   await login(page);await page.goto(listing);await page.locator('.filter-disclosure > summary').click();
+  await expect(page.locator('[data-list-switch]').first()).toBeDisabled();
+  await expect(page.locator('[data-list-null]').first()).toBeHidden();
+  await expect(page.locator('[data-inline-endpoint]').first()).toBeHidden();
   await page.locator('.filter-field').filter({has:page.locator('summary',{hasText:'Name'})}).locator('summary').click();
   await page.locator('[name="f.name.icontains"]').fill('Alex');await page.getByRole('button',{name:'Apply filters',exact:true}).click();
   await count(page,3);await context.close();

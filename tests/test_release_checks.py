@@ -26,7 +26,7 @@ def release_tree(tmp_path):
     changelog = tmp_path / "CHANGELOG.md"
     changelog.write_text(
         re.sub(
-            rf"^## {re.escape(version)}[^\n]*",
+            rf"^## {re.escape(version)}(?=[ \t]|$)[^\n]*",
             f"## {version} — Unreleased",
             changelog.read_text(),
             flags=re.MULTILINE,
@@ -60,3 +60,23 @@ def test_release_requires_dynamic_ui_version(release_tree):
 
     with pytest.raises(ValueError, match="UI must display the package version"):
         check(release_tree)
+
+
+@pytest.mark.parametrize("suffix", ["", " — 2026-02-29", " — 2026-99-99", " — 20261211"])
+def test_tag_requires_a_real_changelog_date(release_tree, suffix):
+    version, _ = check(release_tree)
+    path = release_tree / "CHANGELOG.md"
+    path.write_text(f"## {version}{suffix}\n\n- Release notes\n")
+    with pytest.raises(ValueError, match="Finalize the changelog"):
+        check(release_tree, "v" + version)
+
+
+def test_changelog_requires_the_exact_version_and_extracts_only_its_notes(release_tree):
+    version, _ = check(release_tree)
+    path = release_tree / "CHANGELOG.md"
+    other = f"## {version}0 — 2026-12-11\n\n- Different release\n"
+    path.write_text(other)
+    with pytest.raises(ValueError, match="changelog section"):
+        check(release_tree)
+    path.write_text(other + f"\n## {version} — 2024-02-29\n\n- Current release\n\n## Earlier\n")
+    assert check(release_tree, "v" + version) == (version, "- Current release\n")

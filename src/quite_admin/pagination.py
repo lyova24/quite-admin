@@ -70,7 +70,12 @@ def window_condition(schema, query, boundary, reverse, column):
         # Forward traversal always puts NULL last; reverse traversal inverts it.
         expression = ne(target, None) if value is None and reverse else None
         if value is not None:
-            expression = target < value if descending else target > value
+            if field.kind == "boolean":
+                # Boolean literals do not support < or > in SQLAlchemy. Only the
+                # opposite value can follow, or neither when at the end of the range.
+                expression = eq(target, not value) if value == descending else ne(target, target)
+            else:
+                expression = target < value if descending else target > value
             if field.nullable and not reverse:
                 expression = expression | eq(target, None)
         if expression is not None:

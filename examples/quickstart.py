@@ -1,7 +1,7 @@
 # /// script
 # requires-python = ">=3.11"
 # dependencies = [
-#     "quite-admin[sqlalchemy,fastapi]>=0.8.1,<0.9",
+#     "quite-admin[sqlalchemy,fastapi]>=0.9.0,<0.10",
 #     "uvicorn>=0.30,<1",
 # ]
 # ///

@@ -1,14 +1,48 @@
 import html
 import importlib
 import re
+import shlex
 import sqlite3
+import tomllib
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from packaging.requirements import Requirement
 
 from examples.quickstart import create_app
 
 from .helpers import confirmation, csrf, login, revision
+
+
+@pytest.mark.parametrize("language", ["en", "ru"])
+def test_install_examples_accept_project_version(language):
+    root = Path(__file__).resolve().parents[1]
+    project = tomllib.loads((root / "pyproject.toml").read_text())["project"]
+    script = (root / "examples/quickstart.py").read_text()
+    header = script.split("# /// script\n", 1)[1].split("# ///\n", 1)[0]
+    metadata = tomllib.loads("\n".join(line.removeprefix("# ") for line in header.splitlines()))
+    dependencies = [Requirement(item) for item in metadata["dependencies"]]
+
+    def install_commands(page):
+        guide = (root / "docs" / language / page).read_text()
+        return [
+            [Requirement(arg) for arg in shlex.split(line.partition("pip install ")[2])]
+            for line in guide.splitlines()
+            if "pip install " in line
+        ]
+
+    assert install_commands("first-app.md") == [dependencies]
+    quickstart = next(dep for dep in dependencies if dep.name == project["name"])
+    assert quickstart.extras == {"sqlalchemy", "fastapi"}
+    legacy = [dep for command in install_commands("gino.md") for dep in command]
+    assert {frozenset(dep.extras) for dep in legacy} == {
+        frozenset({"gino-legacy", "fastapi"}),
+        frozenset({"gino-legacy", "litestar"}),
+    }
+    for requirement in [quickstart, *legacy]:
+        assert requirement.name == project["name"]
+        assert project["version"] in requirement.specifier, requirement
 
 
 @pytest.mark.parametrize("module_name", ["examples.fastapi_app", "examples.litestar_app"])

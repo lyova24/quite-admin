@@ -25,7 +25,7 @@ QUITE_ADMIN_PASSWORD='local-demo-only' uv run --script quickstart.py
 Alternatively, activate your Python virtual environment and use pip:
 
 ```bash
-pip install 'quite-admin[sqlalchemy,fastapi]>=0.8.17,<0.9' 'uvicorn>=0.30,<1'
+pip install 'quite-admin[sqlalchemy,fastapi]>=0.9.0,<0.10' 'uvicorn>=0.30,<1'
 QUITE_ADMIN_PASSWORD='local-demo-only' python quickstart.py
 ```
 
@@ -44,9 +44,9 @@ the password **local-demo-only**. The server listens on `127.0.0.1`.
 Your changes survive a server restart. The initial records are inserted only when the
 Customers table is empty. Use disposable customer records for the create/delete exercise;
 the seeded customers and orders are linked by database foreign keys.
-The example allows orders without a customer, so that relationship is nullable.
-The current adapter rejects replacing a non-nullable relationship; choose a nullable
-relationship when following the customer reassignment exercise.
+In this example, you can reassign an order or clear its optional customer.
+When a SQLAlchemy model requires a customer, you can still select another existing
+customer. Clearing that [relationship](relationships.md) is not allowed.
 
 ## How the models become an admin
 

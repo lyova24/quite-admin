@@ -8,7 +8,7 @@ from urllib.parse import quote
 from itsdangerous import BadData
 from starlette.exceptions import HTTPException
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.responses import RedirectResponse, Response
 
 from .. import filters as list_filters
 from ..errors import NotFound
@@ -120,7 +120,7 @@ class ListingViews:
             if filter_errors:
                 raise HTTPException(422, "Correct the filters before exporting.")
             return await self._export(request, resource, query)
-        window = None
+        window = after = before = None
         if filter_errors:
             result = RecordPage([], 0)
         elif cursor_mode:
@@ -135,10 +135,6 @@ class ListingViews:
             if "after" in request.query_params or "before" in request.query_params:
                 raise HTTPException(400, "Cursor parameters require cursor pagination.")
             result = await self._read(resource.adapter.list, resource.model, query)
-        permissions = {
-            action: await self._allowed(request, resource, action)
-            for action in ("view", "create", "edit", "delete")
-        }
         base = self._url(request, f"/models/{resource.slug}/")
         return_to = base + ("?" + str(request.query_params) if request.query_params else "")
 
@@ -152,8 +148,22 @@ class ListingViews:
                 if key not in updates and (value or not key.startswith(("f.", "r.")))
             ]
             params.extend((key, value) for key, value in updates.items() if value is not None)
-            return base + "?" + str(request.query_params.__class__(params))
+            return base + ("?" + str(request.query_params.__class__(params)) if params else "")
 
+        # A delete or edit can empty the page a record links back to. Preserve
+        # the selection, but restart cursor traversal without an extra COUNT.
+        if not result.records and not filter_errors:
+            if after is not None or before is not None:
+                return RedirectResponse(
+                    query_url(after=None, before=None, page=None), status_code=303
+                )
+            if not cursor_mode and page > 1 and query.offset >= result.total:
+                last = max(1, (result.total + limit - 1) // limit)
+                return RedirectResponse(query_url(page=last), status_code=303)
+        permissions = {
+            action: await self._allowed(request, resource, action)
+            for action in ("view", "create", "edit", "delete")
+        }
         clear = {item["parameter"]: None for item in active}
         clear.update(q=None, page=1)
         filter_descriptors, active = list_filters.presentation(

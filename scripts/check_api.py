@@ -1,4 +1,4 @@
-"""Check the committed public API baseline. Optional adapters use separate profiles.
+"""Check the committed public API baselines. Optional adapters use separate profiles.
 
 This is a conservative structural check, not a replacement for behavior contracts.
 Do not regenerate a baseline to make an incompatible change pass.
@@ -12,8 +12,10 @@ import inspect
 import json
 from dataclasses import fields, is_dataclass
 from pathlib import Path
+from typing import Literal, get_args, get_origin
 
 ROOT = Path(__file__).resolve().parents[1]
+BASELINES = ("0.4", "0.9")
 
 # 0.5.2 intentionally changes the visual defaults. Keep the 0.4 baselines intact
 # and accept only these exact transitions; all other signature checks still apply.
@@ -63,6 +65,8 @@ def signature(target):
 
 
 def describe(target):
+    if get_origin(target) is Literal:
+        return {"kind": "literal", "values": list(get_args(target))}
     if not inspect.isclass(target):
         return {"kind": "function", "signature": signature(target)}
     protocol = bool(getattr(target, "_is_protocol", False))
@@ -136,6 +140,8 @@ def compare_symbol(name, previous, current):
             errors.append(f"{name}: changed {key}")
     if not set(previous.get("fields", ())) <= set(current.get("fields", ())):
         errors.append(f"{name}: removed data fields")
+    if not set(previous.get("values", ())) <= set(current.get("values", ())):
+        errors.append(f"{name}: removed literal values")
     if previous.get("protocol") and previous.get("attributes") != current.get("attributes"):
         errors.append(f"{name}: changed required protocol attributes")
     errors.extend(compare_signature(name, previous.get("signature"), current.get("signature")))
@@ -153,7 +159,14 @@ def compare_symbol(name, previous, current):
 
 
 def check(root=ROOT, profile="core"):
-    baseline = json.loads((root / "api" / f"{profile}-0.4.json").read_text())
+    errors = []
+    for version in BASELINES:
+        baseline = json.loads((root / "api" / f"{profile}-{version}.json").read_text())
+        errors.extend(check_baseline(root, baseline))
+    return list(dict.fromkeys(errors))
+
+
+def check_baseline(root, baseline):
     errors = []
     for module, exports in baseline.get("exports", {}).items():
         current = set(importlib.import_module(module).__all__)
@@ -168,7 +181,11 @@ def check(root=ROOT, profile="core"):
         if current != expected:
             errors.append(f"{reference}: changed public constant")
     for reference, expected in baseline.get("capabilities", {}).items():
-        current = resolve(reference)
+        try:
+            current = resolve(reference)
+        except (AttributeError, ImportError):
+            errors.append(f"{reference}: removed adapter capability")
+            continue
         compatible = (
             set(expected) <= set(current) if isinstance(expected, list) else current == expected
         )
@@ -205,7 +222,7 @@ def main():
         errors.extend(check(profile=profile))
     if errors:
         parser.exit(1, "Public API compatibility failed:\n" + "\n".join(errors) + "\n")
-    print("Public API baseline is compatible (0.4.x).")
+    print(f"Public API baselines are compatible ({', '.join(BASELINES)}).")
 
 
 if __name__ == "__main__":

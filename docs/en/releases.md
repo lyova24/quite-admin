@@ -22,7 +22,8 @@ the documented tested matrix; dependency ranges are not proof of every combinati
 
 ## Release flow
 
-1. Finalize the version, changelog date and migration notes.
+1. Finalize the version and migration notes. Use a valid calendar date in the
+   `## X.Y.Z — YYYY-MM-DD` changelog heading. The tag check verifies both fields.
 2. Push the commit to `master` and wait for its automatic full `ci.yml` run, including
    **CI ready** and **Release ready**. Every branch push runs all validation groups,
    both dependency audits, the documentation build and distribution checks.
@@ -79,6 +80,10 @@ one pair, runs strict Twine checks and checks clean installations, packaged reso
 and FastAPI/Litestar mounting with `scripts/check_distributions.py`. Python test matrix
 jobs do not build packages. Both distributions explicitly use core metadata **2.4**;
 checks reject a different metadata version.
+
+The source archive includes the package, tests, examples, documentation and their build
+tools from the paths listed in `pyproject.toml`. In a Git checkout the distribution
+check rejects files outside the index except for the generated `PKG-INFO`.
 
 ## One-time PyPI setup
 

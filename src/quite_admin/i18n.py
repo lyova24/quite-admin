@@ -288,6 +288,9 @@ RUSSIAN = {
     "Unable to save. Review permissions or reload the list.": (
         "Не удалось сохранить. Проверьте права или обновите список."
     ),
+    "Changes saved. Reload the list to refresh the results.": (
+        "Изменения сохранены. Обновите список, чтобы увидеть актуальные данные."
+    ),
     "Choose date": "Выбрать дату",
     "Choose date and time": "Выбрать дату и время",
     "Choose time": "Выбрать время",
@@ -492,6 +495,8 @@ RUSSIAN = {
     "True": "Да",
     "False": "Нет",
     "Use model / database default": "Использовать значение по умолчанию модели / базы данных",
+    "Default": "По умолчанию",
+    "Clear this checkbox to save your own value.": "Снимите флажок, чтобы сохранить своё значение.",
     "References {target}. Enter the related key.": (
         "Ссылка на {target}. Введите ключ связанной записи."
     ),

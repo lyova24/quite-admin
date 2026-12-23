@@ -108,7 +108,7 @@ audit storage or arbitrary dependency versions.
 
 ## Enforced checks
 
-The repository commits `api/*-0.4.json`: imports, signatures, defaults, data fields,
+The repository commits `api/*-0.4.json` and `api/*-0.9.json` covering imports, signatures, defaults, data fields,
 mutability, required protocol members, error statuses, contract versions and base blocks.
 `python scripts/check_api.py --profile modern` runs in CI on CPython 3.11–3.15;
 the isolated GINO endpoints run `--profile gino`. Optional keyword arguments are accepted;

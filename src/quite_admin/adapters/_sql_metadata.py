@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy import Column, Table, and_, exists
 from sqlalchemy.exc import NoReferencedTableError
 
+from quite_admin.errors import Conflict
 from quite_admin.relations import Junction, Relation
 from quite_admin.schema import Field
 
@@ -152,6 +153,36 @@ class SQLRelationMetadata:
         return {
             model: {link.relation.name: link for link in items} for model, items in links.items()
         }
+
+
+def junction_changes(link, parent, previous, selected):
+    """Write only changed pairs. A retained pair can have its own dependent rows."""
+    owner = {
+        column: parent[local] for column, local in zip(link.through_local, link.local, strict=True)
+    }
+
+    def keys(rows):
+        return dict.fromkeys(tuple(row[name] for name in link.remote) for row in rows)
+
+    current = keys(previous)
+    desired = keys(selected)
+    additions = []
+    for key in desired:
+        # Existing pairs already matched under the database's collation.
+        if key in current:
+            continue
+        target = dict(zip(link.through_remote, key, strict=True))
+        # Both composite FKs may include the same physical junction column.
+        if any(owner[name] != target[name] for name in owner.keys() & target.keys()):
+            raise Conflict("Invalid relationship selection.")
+        additions.append(target | owner)
+    for key in current:
+        if key not in desired:
+            values = dict(zip(link.through_remote, key, strict=True)) | owner
+            condition = and_(*(link.through.c[name] == value for name, value in values.items()))
+            yield link.through.delete().where(condition)
+    for values in additions:
+        yield link.through.insert().values(values)
 
 
 def related_predicates(model, query, links):

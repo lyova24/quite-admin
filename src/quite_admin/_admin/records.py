@@ -20,7 +20,7 @@ from .._display import display_kind, display_value
 from .._validation import validate_payload
 from ..concurrency import CheckedAdapter, StaleRecord, WriteGuard, canonical
 from ..config import FieldOptions
-from ..errors import Conflict, NotFound, ValidationError
+from ..errors import Conflict, NotFound, QueryTimeout, ValidationError
 from ..operations import Operation, _operation, current_operation
 
 if TYPE_CHECKING:
@@ -95,14 +95,23 @@ class RecordViews:
                 )
         visible = resource.options.visible_fields(resource.schema)
         listed = resource.options.list_fields or tuple(item.name for item in visible[:6])
-        related = await self._foreign_key_cells(
-            request,
-            resource,
-            [item for item in visible if item.name in listed],
-            [record],
-        )
+        refresh_required = False
+        try:
+            related = await self._foreign_key_cells(
+                request,
+                resource,
+                [item for item in visible if item.name in listed],
+                [record],
+            )
+        except QueryTimeout:
+            if request.method != "POST":
+                raise
+            # Only label lookup timed out. The edit has already committed.
+            related = {}
+            refresh_required = True
         return JSONResponse(
             {
+                **({"refresh_required": True} if refresh_required else {}),
                 "name": name,
                 "label": field.label,
                 "kind": field.kind,
@@ -262,6 +271,24 @@ class RecordViews:
             )
         fields = tuple(item for item in ordered if item.name not in managed)
         inputs = {item.name for item in resource.options.input_fields}
+        writable = resource.options.writable_fields(resource.schema, creating) if editable else {}
+        plain_text = {
+            item.name: item
+            for item in fields
+            if not creating
+            and item.name in writable
+            and item.name not in inputs
+            and item.kind == "string"
+            and item.python_type is str
+            and not (item.choices or item.parser or item.formatter)
+            and not resource.options.fields.get(item.name, FieldOptions()).template
+        }
+        preserve_text = {
+            name
+            for name, item in plain_text.items()
+            if isinstance(original := record.get(name), str)
+            and ((item.nullable and original == "") or "\n" in original or "\r" in original)
+        }
         values = {
             item.name: ""
             if item.name in inputs or item.kind == "password"
@@ -302,9 +329,24 @@ class RecordViews:
             }
             try:
                 selections, scalar = self._relation_selections(editors, form)
+                # Browsers strip newlines in text inputs and submit CRLF for textareas.
+                # Restore only an exact round trip of a native edit control. Direct
+                # POSTs without a marker keep the usual empty-string-to-NULL rule.
+                unchanged = {}
+                for name, item in plain_text.items():
+                    marker = "__preserve_text__" + name
+                    if scalar.get(marker) != "true" or name not in scalar:
+                        continue
+                    del scalar[marker]
+                    if name in preserve_text:
+                        original = record[name]
+                        lines = original.replace("\r\n", "\n").replace("\r", "\n")
+                        if scalar[name] == lines.replace("\n", "\r\n" if item.multiline else ""):
+                            scalar[name] = unchanged[name] = original
                 changes = resource.options.parse_values(
                     resource.schema, scalar, creating, managed_fields=managed
                 )
+                changes.update(unchanged)
                 changes, payload = validate_payload(
                     resource.options.create_schema if creating else resource.options.update_schema,
                     changes,
@@ -377,7 +419,6 @@ class RecordViews:
                 stale = isinstance(exc, StaleRecord)
         if request.method == "POST":
             await self._restore_relation_labels(editors)
-        writable = resource.options.writable_fields(resource.schema, creating) if editable else {}
         return await self._render(
             request,
             "quite_admin/form.html",
@@ -388,7 +429,10 @@ class RecordViews:
                     if editable
                     and any(
                         item.name in writable
-                        and item.kind in {"json", "date", "datetime", "time", "boolean"}
+                        and (
+                            item.kind in {"json", "date", "datetime", "time", "boolean"}
+                            or (creating and item.has_default)
+                        )
                         for item in fields
                     )
                     else ()
@@ -404,6 +448,7 @@ class RecordViews:
             values=values,
             errors=errors,
             defaults=defaults,
+            preserve_text=preserve_text,
             creating=creating,
             writable=writable,
             relation_editors=editors,

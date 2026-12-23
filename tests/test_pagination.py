@@ -1,4 +1,6 @@
+import csv
 import html
+import io
 import re
 from dataclasses import replace
 
@@ -6,9 +8,9 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from litestar import Litestar
-from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, event
+from sqlalchemy import Boolean, Column, Integer, MetaData, String, Table, create_engine, event
 
-from quite_admin import Admin, Filter, ModelOptions, PasswordAuth, Query
+from quite_admin import Admin, Filter, ModelOptions, PasswordAuth, Query, exports
 from quite_admin.pagination import RecordWindow, WindowAdapter
 
 from .helpers import csrf, login
@@ -183,7 +185,7 @@ async def test_composite_keyset_order_is_stable_in_both_directions(
         engine.dispose()
 
 
-@pytest.mark.parametrize("order", ["count", "note"])
+@pytest.mark.parametrize("order", ["count", "note", "active"])
 @pytest.mark.parametrize("descending", [False, True])
 @pytest.mark.parametrize("projection", [False, True])
 async def test_sorted_keysets_cover_ties_nulls_empty_values_and_backwards(
@@ -193,7 +195,9 @@ async def test_sorted_keysets_cover_ties_nulls_empty_values_and_backwards(
 
     adapter, model = backend
     records = [
-        await adapter.create(model, {"name": str(index), "count": index % 3, "note": note})
+        await adapter.create(
+            model, {"name": str(index), "count": index % 3, "active": index % 2 == 0, "note": note}
+        )
         for index, note in enumerate(["z", None, "a", "", None, "z", "a"])
     ]
 
@@ -360,3 +364,103 @@ async def test_existing_custom_window_adapters_keep_primary_key_contract(web_bac
         assert page.status_code == 200
         assert "sort=id" in page.text and "sort=name" not in page.text
         assert (await client.get("/admin/models/items/?sort=name")).status_code == 400
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_nullable_boolean_cursor_and_export_keep_the_same_order(
+    tmp_path, auth, framework, monkeypatch
+):
+    from quite_admin.adapters.sql import SQLAdapter
+
+    engine = create_engine(f"sqlite:///{tmp_path}/flags.db")
+    metadata = MetaData()
+    flags = Table(
+        "flags",
+        metadata,
+        Column("group_id", Integer, primary_key=True),
+        Column("number", Integer, primary_key=True),
+        Column("name", String),
+        Column("active", Boolean, nullable=True),
+    )
+    metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(
+            flags.insert(),
+            [
+                {"group_id": i % 2, "number": i // 2, "name": f"Flag {i}", "active": value}
+                for i, value in enumerate([None, True, True, False, None, False])
+            ],
+        )
+    admin = Admin(
+        auth=auth, secret_key="s" * 32, adapters=[SQLAdapter(engine)], secure_cookies=False
+    )
+    admin.configure("flags", options=ModelOptions(pagination="cursor", list_fields=("name",)))
+    host = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(admin, "mount_" + framework)(host)
+    try:
+        async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+            await login(client)
+            for direction, order in (("asc", [3, 5, 2, 1, 0, 4]), ("desc", [2, 1, 3, 5, 0, 4])):
+                first = f"/admin/models/flags/?sort=active&limit=1&direction={direction}"
+                page = await client.get(first)
+                for index, expected in enumerate(order):
+                    if index:
+                        link = re.search(r'href="([^"]+)">Next', page.text)
+                        page = await client.get(html.unescape(link[1]))
+                    assert page.status_code == 200 and f"Flag {expected}" in page.text
+                assert ">Next →" not in page.text
+                for expected in reversed(order[:-1]):
+                    link = re.search(r'href="([^"]+)">← Previous', page.text)
+                    page = await client.get(html.unescape(link[1]))
+                    assert page.status_code == 200 and f"Flag {expected}" in page.text
+                download = first + "&export=csv&columns=name"
+                response = await client.get(download)
+                assert response.status_code == 200
+                rows = list(csv.reader(io.StringIO(response.content.decode("utf-8-sig"))))
+                assert rows == [["name"], *[[f"Flag {i}"] for i in order]]
+            monkeypatch.setattr(exports, "MAX_ROWS", 5)
+            assert (await client.get(download)).status_code == 413
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+@pytest.mark.parametrize("pagination", ["offset", "cursor"])
+async def test_delete_sole_row_on_last_page_preserves_the_filtered_list(
+    web_admin, web_backend, framework, pagination
+):
+    adapter, model = web_backend
+    for index in range(6):
+        await adapter.create(model, {"name": f"Row {index}", "active": index != 5})
+    web_admin.configure("items", options=ModelOptions(pagination=pagination))
+    host = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(web_admin, "mount_" + framework)(host, "/nested/admin")
+    async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+        await login(client, "/nested/admin")
+        path = "/nested/admin/models/items/"
+        params = {
+            "q": "Row",
+            "f.active.eq": "true",
+            "sort": "name",
+            "direction": "desc",
+            "limit": "2",
+        }
+        page = await client.get(path, params=params)
+        for _ in range(2):
+            link = re.search(r'href="([^"]+)">Next', page.text)
+            page = await client.get(html.unescape(link[1]))
+        assert "Row 0" in page.text and "Row 1" not in page.text
+        delete = re.search(r'class="[^"]*delete-action"[^>]+href="([^"]+)"', page.text)
+        url = html.unescape(delete[1])
+        confirmation = await client.get(url)
+        result = await client.post(url, data={"__csrf": csrf(confirmation)}, follow_redirects=True)
+        assert result.status_code == 200
+        assert result.url.path == path
+        if pagination == "offset":
+            params["page"] = "2"
+            expected = ["Row 2", "Row 1"]
+        else:
+            expected = ["Row 4", "Row 3"]
+        assert dict(result.url.params) == params
+        assert all(name in result.text for name in expected)
+        assert "Row 0" not in result.text and "Row 5" not in result.text

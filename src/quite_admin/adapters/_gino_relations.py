@@ -8,7 +8,7 @@ from quite_admin.concurrency import check_record, check_relation, guarded
 from quite_admin.errors import Conflict, NotFound
 from quite_admin.schema import RelatedFilter
 
-from ._sql_metadata import SQLRelationMetadata, related_predicates
+from ._sql_metadata import SQLRelationMetadata, junction_changes, related_predicates
 
 
 class GinoRelations:
@@ -220,56 +220,35 @@ class GinoRelations:
                 if not link.reverse and link.through is None:
                     continue
                 target = link.relation.target
-                keys = tuple(field.name for field in self.describe(target).primary_keys)
                 previous = await connection.all(
                     target.query.where(self._condition(link, parent)).with_for_update()
                 )
+                if link.through is not None:
+                    linked = (
+                        {field: getattr(row, field) for field in link.remote} for row in previous
+                    )
+                    for statement in junction_changes(link, parent, linked, rows):
+                        await connection.status(statement)
+                    continue
+                keys = tuple(field.name for field in self.describe(target).primary_keys)
                 selected = {tuple(row[k] for k in keys) for row in rows}
                 removed = [
                     row for row in previous if tuple(getattr(row, k) for k in keys) not in selected
                 ]
                 if removed and not link.relation.can_detach:
                     raise Conflict("This relationship cannot be detached.")
-                if link.through is not None:
-                    await connection.status(
-                        link.through.delete().where(
-                            and_(
-                                *(
-                                    link.through.c[column] == parent[local]
-                                    for column, local in zip(
-                                        link.through_local, link.local, strict=True
-                                    )
-                                )
-                            )
-                        )
+                # Release a unique 1:1 FK before assigning its replacement.
+                for row in removed:
+                    await row.update(**dict.fromkeys(link.remote)).apply(bind=connection)
+                for row in rows:
+                    await self._persist(
+                        connection,
+                        target,
+                        {
+                            remote: parent[local]
+                            for local, remote in zip(link.local, link.remote, strict=True)
+                        },
+                        key={field: row[field] for field in keys},
                     )
-                    for row in rows:
-                        data = {
-                            column: parent[local]
-                            for column, local in zip(link.through_local, link.local, strict=True)
-                        }
-                        data.update(
-                            {
-                                column: row[remote]
-                                for column, remote in zip(
-                                    link.through_remote, link.remote, strict=True
-                                )
-                            }
-                        )
-                        await connection.status(link.through.insert().values(**data))
-                else:
-                    # Release a unique 1:1 FK before assigning its replacement.
-                    for row in removed:
-                        await row.update(**dict.fromkeys(link.remote)).apply(bind=connection)
-                    for row in rows:
-                        await self._persist(
-                            connection,
-                            target,
-                            {
-                                remote: parent[local]
-                                for local, remote in zip(link.local, link.remote, strict=True)
-                            },
-                            key={field: row[field] for field in keys},
-                        )
             identity = {field.name: parent[field.name] for field in schema.primary_keys}
             return await self._persist(connection, model, {}, key=identity)

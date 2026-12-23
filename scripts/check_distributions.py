@@ -69,6 +69,21 @@ engine.dispose()
 """
 
 
+def check_sdist_files(root: Path, archive: tarfile.TarFile, version: str) -> None:
+    """In a checkout, only the generated top-level PKG-INFO may be outside the index."""
+    if not (root / ".git").exists():
+        return
+    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
+    prefix = f"quite_admin-{version}/"
+    allowed = {prefix + os.fsdecode(name) for name in tracked.split(b"\0") if name}
+    allowed.add(prefix + "PKG-INFO")
+    for member in archive:
+        if member.isdir():
+            continue
+        if not member.isfile() or member.name not in allowed:
+            raise SystemExit(f"Untracked or unsupported file in sdist: {member.name!r}")
+
+
 def main():
     root = Path(__file__).resolve().parents[1]
     version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
@@ -83,13 +98,13 @@ def main():
         raise SystemExit("uv must be installed to create clean artifact environments.")
     environment = dict(os.environ)
     environment.pop("PYTHONPATH", None)
-    for artifact in artifacts:
-        if artifact.suffix == ".whl":
-            with ZipFile(artifact) as archive:
-                raw_metadata = archive.read(f"quite_admin-{version}.dist-info/METADATA")
-        else:
-            with tarfile.open(artifact) as archive:
-                raw_metadata = archive.extractfile(f"quite_admin-{version}/PKG-INFO").read()
+    wheel, sdist = artifacts
+    with tarfile.open(sdist) as archive:
+        check_sdist_files(root, archive, version)
+        sdist_metadata = archive.extractfile(f"quite_admin-{version}/PKG-INFO").read()
+    with ZipFile(wheel) as archive:
+        wheel_metadata = archive.read(f"quite_admin-{version}.dist-info/METADATA")
+    for artifact, raw_metadata in ((wheel, wheel_metadata), (sdist, sdist_metadata)):
         metadata = BytesParser().parsebytes(raw_metadata)
         if metadata["Metadata-Version"] != "2.4":
             raise SystemExit(f"{artifact.name} must use compatible core metadata 2.4.")

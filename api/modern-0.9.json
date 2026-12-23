@@ -1,0 +1,1639 @@
+{
+  "baseline": "0.9.0",
+  "symbols": {
+    "quite_admin.adapters.sql:SQLAdapter": {
+      "kind": "class",
+      "protocol": false,
+      "methods": {
+        "create": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        },
+        "delete": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "None"
+        },
+        "describe": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            }
+          ],
+          "async": false,
+          "returns": "ModelSchema"
+        },
+        "discover": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true,
+          "returns": "Iterable[Table]"
+        },
+        "get": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any] | None"
+        },
+        "list": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Query"
+            }
+          ],
+          "async": true,
+          "returns": "RecordPage"
+        },
+        "list_window": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "after",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "before",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "refresh": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true,
+          "returns": "None"
+        },
+        "related": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "str"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Query"
+            }
+          ],
+          "async": true
+        },
+        "related_batch": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "keys",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "10001"
+            },
+            {
+              "name": "columns",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false
+        },
+        "resolve_model": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            }
+          ],
+          "async": false,
+          "returns": "Table"
+        },
+        "save_checked": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "guard",
+              "kind": "KEYWORD_ONLY"
+            }
+          ],
+          "async": true
+        },
+        "save_relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "update": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Table"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        }
+      },
+      "properties": {},
+      "signature": {
+        "parameters": [
+          {
+            "name": "engine",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "annotation": "Engine | AsyncEngine"
+          },
+          {
+            "name": "include_tables",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "Iterable[str] | None"
+          },
+          {
+            "name": "exclude_tables",
+            "kind": "KEYWORD_ONLY",
+            "default": "()",
+            "annotation": "Iterable[str]"
+          },
+          {
+            "name": "schema",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "str | None"
+          },
+          {
+            "name": "column_types",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "Mapping[str, Mapping[str, TypeEngine[Any]]] | None"
+          },
+          {
+            "name": "query_timeout",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "float | None"
+          }
+        ],
+        "async": false,
+        "returns": "None"
+      }
+    },
+    "quite_admin.adapters.sqlalchemy:SQLAlchemyAdapter": {
+      "kind": "class",
+      "protocol": false,
+      "methods": {
+        "create": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        },
+        "delete": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "None"
+        },
+        "describe": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            }
+          ],
+          "async": false,
+          "returns": "ModelSchema"
+        },
+        "discover": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false,
+          "returns": "Iterable[type]"
+        },
+        "get": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any] | None"
+        },
+        "list": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Query"
+            }
+          ],
+          "async": true,
+          "returns": "RecordPage"
+        },
+        "list_window": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "after",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "before",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "related": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "str"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Query"
+            }
+          ],
+          "async": true,
+          "returns": "RecordPage"
+        },
+        "related_batch": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "keys",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "10001"
+            },
+            {
+              "name": "columns",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            }
+          ],
+          "async": false,
+          "returns": "tuple[Relation, ...]"
+        },
+        "save_checked": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "guard",
+              "kind": "KEYWORD_ONLY"
+            }
+          ],
+          "async": true
+        },
+        "save_relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, list[Mapping[str, Any]]]"
+            },
+            {
+              "name": "key",
+              "kind": "KEYWORD_ONLY",
+              "default": "None",
+              "annotation": "Mapping[str, Any] | None"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        },
+        "schema_relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false
+        },
+        "update": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        }
+      },
+      "properties": {},
+      "signature": {
+        "parameters": [
+          {
+            "name": "session_factory",
+            "kind": "POSITIONAL_OR_KEYWORD",
+            "annotation": "Callable"
+          },
+          {
+            "name": "base",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "Any"
+          },
+          {
+            "name": "models",
+            "kind": "KEYWORD_ONLY",
+            "default": "()",
+            "annotation": "Iterable[type]"
+          },
+          {
+            "name": "async_mode",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "bool | None"
+          },
+          {
+            "name": "query_timeout",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "float | None"
+          }
+        ],
+        "async": false,
+        "returns": "None"
+      }
+    },
+    "quite_admin.adapters.tortoise:TortoiseAdapter": {
+      "kind": "class",
+      "protocol": false,
+      "methods": {
+        "create": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        },
+        "delete": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "None"
+        },
+        "describe": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            }
+          ],
+          "async": false,
+          "returns": "ModelSchema"
+        },
+        "discover": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false,
+          "returns": "Iterable[type]"
+        },
+        "get": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any] | None"
+        },
+        "list": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Query"
+            }
+          ],
+          "async": true,
+          "returns": "RecordPage"
+        },
+        "list_window": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "after",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "before",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "related": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true
+        },
+        "related_batch": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "keys",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "10001"
+            },
+            {
+              "name": "columns",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false
+        },
+        "save_checked": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "guard",
+              "kind": "KEYWORD_ONLY"
+            }
+          ],
+          "async": true
+        },
+        "save_relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "update": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        }
+      },
+      "properties": {},
+      "signature": {
+        "parameters": [
+          {
+            "name": "models",
+            "kind": "KEYWORD_ONLY",
+            "default": "()",
+            "annotation": "Iterable[type]"
+          },
+          {
+            "name": "apps",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "Iterable[str] | None"
+          }
+        ],
+        "async": false,
+        "returns": "None"
+      }
+    },
+    "quite_admin.adapters.peewee:PeeweeAdapter": {
+      "kind": "class",
+      "protocol": false,
+      "methods": {
+        "create": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        },
+        "delete": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "None"
+        },
+        "describe": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            }
+          ],
+          "async": false,
+          "returns": "ModelSchema"
+        },
+        "discover": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false,
+          "returns": "Iterable[type]"
+        },
+        "get": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any] | None"
+        },
+        "list": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Query"
+            }
+          ],
+          "async": true,
+          "returns": "RecordPage"
+        },
+        "list_window": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "after",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "before",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "related": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "query",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true
+        },
+        "related_batch": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "name",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "keys",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "10001"
+            },
+            {
+              "name": "columns",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": false
+        },
+        "save_checked": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "guard",
+              "kind": "KEYWORD_ONLY"
+            }
+          ],
+          "async": true
+        },
+        "save_relations": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "selections",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            }
+          ],
+          "async": true
+        },
+        "update": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "model",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "type"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            },
+            {
+              "name": "values",
+              "kind": "POSITIONAL_OR_KEYWORD",
+              "annotation": "Mapping[str, Any]"
+            }
+          ],
+          "async": true,
+          "returns": "dict[str, Any]"
+        }
+      },
+      "properties": {},
+      "signature": {
+        "parameters": [
+          {
+            "name": "models",
+            "kind": "KEYWORD_ONLY",
+            "default": "()",
+            "annotation": "Iterable[type]"
+          },
+          {
+            "name": "base",
+            "kind": "KEYWORD_ONLY",
+            "default": "None",
+            "annotation": "type | None"
+          }
+        ],
+        "async": false,
+        "returns": "None"
+      }
+    },
+    "quite_admin.stores.sqlalchemy:SQLAlchemyStore": {
+      "kind": "class",
+      "protocol": false,
+      "methods": {
+        "aclose": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true
+        },
+        "activities": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "collections",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "subject",
+              "kind": "KEYWORD_ONLY",
+              "default": "''"
+            },
+            {
+              "name": "collection",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "action",
+              "kind": "KEYWORD_ONLY",
+              "default": "''"
+            },
+            {
+              "name": "outcome",
+              "kind": "KEYWORD_ONLY",
+              "default": "''"
+            },
+            {
+              "name": "before",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "50"
+            },
+            {
+              "name": "changes_only",
+              "kind": "KEYWORD_ONLY",
+              "default": "False"
+            },
+            {
+              "name": "date_from",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "date_to",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "history_level",
+              "kind": "KEYWORD_ONLY",
+              "default": "'all'"
+            }
+          ],
+          "async": true
+        },
+        "actors": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "collections",
+              "kind": "KEYWORD_ONLY"
+            },
+            {
+              "name": "search",
+              "kind": "KEYWORD_ONLY",
+              "default": "''"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "50"
+            },
+            {
+              "name": "history_level",
+              "kind": "KEYWORD_ONLY",
+              "default": "'all'"
+            }
+          ],
+          "async": true
+        },
+        "append_activity": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "event",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true
+        },
+        "delete_document": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "expected_revision",
+              "kind": "KEYWORD_ONLY"
+            }
+          ],
+          "async": true
+        },
+        "documents": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "kind",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "owner",
+              "kind": "KEYWORD_ONLY",
+              "default": "None"
+            },
+            {
+              "name": "after",
+              "kind": "KEYWORD_ONLY",
+              "default": "''"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "100"
+            }
+          ],
+          "async": true
+        },
+        "get_document": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "key",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true
+        },
+        "initialize": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            }
+          ],
+          "async": true
+        },
+        "purge_activities": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "before",
+              "kind": "KEYWORD_ONLY",
+              "annotation": "datetime"
+            },
+            {
+              "name": "limit",
+              "kind": "KEYWORD_ONLY",
+              "default": "1000",
+              "annotation": "int"
+            }
+          ],
+          "async": true,
+          "returns": "int"
+        },
+        "save_document": {
+          "parameters": [
+            {
+              "name": "self",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "document",
+              "kind": "POSITIONAL_OR_KEYWORD"
+            },
+            {
+              "name": "expected_revision",
+              "kind": "KEYWORD_ONLY",
+              "default": "0"
+            }
+          ],
+          "async": true
+        }
+      },
+      "properties": {},
+      "signature": {
+        "parameters": [
+          {
+            "name": "engine",
+            "kind": "POSITIONAL_OR_KEYWORD"
+          },
+          {
+            "name": "namespace",
+            "kind": "KEYWORD_ONLY",
+            "default": "'default'"
+          },
+          {
+            "name": "engine_options",
+            "kind": "KEYWORD_ONLY",
+            "default": "None"
+          }
+        ],
+        "async": false
+      }
+    }
+  },
+  "capabilities": {
+    "quite_admin.adapters.sql:SQLAdapter.supports_related_filters": true,
+    "quite_admin.adapters.sql:SQLAdapter.supports_key_search": true,
+    "quite_admin.adapters.sql:SQLAdapter.supported_filter_operators": [
+      "eq",
+      "gt",
+      "gte",
+      "icontains",
+      "iendswith",
+      "in",
+      "is_null",
+      "istartswith",
+      "lt",
+      "lte",
+      "ne",
+      "not_icontains"
+    ],
+    "quite_admin.adapters.sqlalchemy:SQLAlchemyAdapter.supports_related_filters": true,
+    "quite_admin.adapters.sqlalchemy:SQLAlchemyAdapter.supports_key_search": true,
+    "quite_admin.adapters.sqlalchemy:SQLAlchemyAdapter.supported_filter_operators": [
+      "eq",
+      "gt",
+      "gte",
+      "icontains",
+      "iendswith",
+      "in",
+      "is_null",
+      "istartswith",
+      "lt",
+      "lte",
+      "ne",
+      "not_icontains"
+    ],
+    "quite_admin.adapters.tortoise:TortoiseAdapter.supports_related_filters": true,
+    "quite_admin.adapters.tortoise:TortoiseAdapter.supports_key_search": true,
+    "quite_admin.adapters.tortoise:TortoiseAdapter.supported_filter_operators": [
+      "eq",
+      "gt",
+      "gte",
+      "icontains",
+      "iendswith",
+      "in",
+      "is_null",
+      "istartswith",
+      "lt",
+      "lte",
+      "ne",
+      "not_icontains"
+    ],
+    "quite_admin.adapters.peewee:PeeweeAdapter.supports_related_filters": true,
+    "quite_admin.adapters.peewee:PeeweeAdapter.supports_key_search": true,
+    "quite_admin.adapters.peewee:PeeweeAdapter.supported_filter_operators": [
+      "eq",
+      "gt",
+      "gte",
+      "icontains",
+      "iendswith",
+      "in",
+      "is_null",
+      "istartswith",
+      "lt",
+      "lte",
+      "ne",
+      "not_icontains"
+    ],
+    "quite_admin.adapters.sql:SQLAdapter.supports_window_sorting": true,
+    "quite_admin.adapters.sqlalchemy:SQLAlchemyAdapter.supports_window_sorting": true,
+    "quite_admin.adapters.tortoise:TortoiseAdapter.supports_window_sorting": true,
+    "quite_admin.adapters.peewee:PeeweeAdapter.supports_window_sorting": true,
+    "quite_admin.stores.sqlalchemy:SQLAlchemyStore.supports_history_levels": true
+  }
+}

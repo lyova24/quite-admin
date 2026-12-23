@@ -54,6 +54,30 @@ test('rich displays and record actions work with real exported enum and UUID fie
   await expect(page.locator('.activity-journal')).toContainText('Archive sample');
 });
 
+test('default fields accept explicit choices and preserve leading newlines',async ({page}) => {
+  await page.goto('/#/models/field_samples/new');
+  await page.locator('#field-title').fill('Edited defaults');
+  const status=page.locator('#field-status');
+  await expect(page.locator('[name=__default__status]')).toBeChecked();
+  await expect(status.locator('option:checked')).toHaveText('Default');
+  await status.selectOption('draft');
+  await expect(page.locator('[name=__default__status]')).not.toBeChecked();
+  await status.selectOption('published');
+  await page.locator('[name=__default__status]').check();
+  await page.locator('[name=__default__status]').uncheck();
+  await expect(status).toHaveValue('published');
+  await page.locator('#field-quantity').fill('42');
+  await page.locator('#field-description').fill('\nFirst\nSecond');
+  await page.getByRole('button',{name:'Create record',exact:true}).click();
+  await expect(page).not.toHaveURL(/\/new$/);
+  await expect(status).toHaveValue('published');
+  await expect(page.locator('#field-quantity')).toHaveValue('42');
+  await expect(page.locator('#field-description')).toHaveValue('\nFirst\nSecond');
+  await page.locator('#field-title').fill('Another title');
+  await page.getByRole('button',{name:'Save changes',exact:true}).click();
+  await expect(page.locator('#field-description')).toHaveValue('\nFirst\nSecond');
+});
+
 test('relationship choices span multiple pages and read-only inverse relations stay visible',async ({page}) => {
   await openFirst(page,'field_samples');
   const picker=page.locator('[data-relation-picker]').filter({has:page.locator('[name="__relation__folder"]')});
