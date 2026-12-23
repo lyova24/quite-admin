@@ -59,7 +59,13 @@
     function stopLookup(){clearTimeout(timer);abort?.abort();sequence++;}
     function close(){stopLookup();cleanup?.();cleanup=null;dialog.close();add.setAttribute('aria-expanded','false');anchor.focus();root.dispatchEvent(new Event('quite-admin:filter-close'));}
     function button(text,classes,action){const n=element('button',classes,text);n.type='button';n.addEventListener('click',action);return n;}
-    function navigate(next){stopLookup();if(root.navigate)root.navigate(next);else location.assign((root.getAttribute('action')||location.pathname).split('?')[0]+'?'+next);}
+    function navigate(next){
+      stopLookup();
+      if (root.partialNavigate) {close(); root.partialNavigate(next);}
+      else if(root.navigate) root.navigate(next);
+      else location.assign((root.getAttribute('action')||location.pathname).split('?')[0]+'?'+next);
+    }
+    root.cleanupFilters = () => {stopLookup();cleanup?.();if(dialog.open)dialog.close();};
     function params(){return new URLSearchParams(new FormData(root));}
     dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
     dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)close();}});

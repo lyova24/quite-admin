@@ -320,6 +320,8 @@ th.numeric .sort-icon { order: -1; }
 .cell-value { max-width: 22.5rem; overflow: hidden; text-overflow: ellipsis; }
 .record-row { position: relative; }
 .record-row-clickable { cursor: pointer; }
+.record-row :is([data-deferred-url], .deferred-value) { position: relative; z-index: 2; }
+.record-list[aria-busy="true"] .list-table-scroll { opacity: .65; cursor: progress; }
 .record-row-link::after { position: absolute; inset: 0; z-index: 1; content: ""; }
 .record-row-link:focus-visible { outline: none; }
 .record-row-link:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }

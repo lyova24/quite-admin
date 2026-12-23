@@ -3,6 +3,39 @@
   function enhance(scope = document, storageKey = location.pathname) {
   const lifetime = new AbortController();
   let timer, composing = false;
+  const listRoot = scope.querySelector('.record-list');
+  listRoot?.addEventListener('click', async event => {
+    const link = event.target.closest('a[data-deferred-url]');
+    if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey ||
+        event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (link.getAttribute('aria-busy') === 'true') return;
+    link.setAttribute('aria-busy', 'true');
+    link.textContent = link.dataset.loading;
+    try {
+      const response = await fetch(link.dataset.deferredUrl, {
+        mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: lifetime.signal
+      });
+      if (!response.ok) throw new Error();
+      const {text} = await response.json();
+      if (typeof text !== 'string') throw new Error();
+      if (!link.isConnected) return;
+      const details = document.createElement('details');
+      details.className = 'value-details deferred-value';
+      const summary = document.createElement('summary');
+      summary.textContent = link.getAttribute('aria-label');
+      const value = document.createElement('pre');
+      value.className = 'value-pre';
+      value.textContent = text;
+      details.append(summary, value);
+      details.open = true;
+      link.replaceWith(details);
+      summary.focus({preventScroll:true});
+    } catch {
+      link.removeAttribute('aria-busy');
+      link.textContent = link.dataset.error;
+    }
+  }, {signal:lifetime.signal});
   const panels = [...scope.querySelectorAll('.export-panel, [data-bulk-panel]')];
   for (const panel of panels) {
     panel.addEventListener('keydown', e => {if(e.key==='Escape' && panel.open){e.preventDefault();panel.open=false;panel.querySelector('summary').focus();}});
@@ -61,6 +94,7 @@
   input.addEventListener('keydown', e => {if(e.key==='Enter' && !composing){e.preventDefault();submit();}});
   form.addEventListener('submit', () => clearTimeout(timer));
   form.addEventListener('quite-admin:filter-open', () => clearTimeout(timer));
+  form.addEventListener('quite-admin:list-request', () => clearTimeout(timer));
   function resumeSearch() {
     clearTimeout(timer);
     if (input.value !== initial) timer = setTimeout(submit, 900);
@@ -79,5 +113,7 @@
   return () => {clearTimeout(timer);lifetime.abort();};
   }
   window.quiteAdminEnhanceListing = enhance;
-  enhance();
+  const cleanup = enhance();
+  const list = document.querySelector('[data-partial-navigation]');
+  if (list) list.cleanupListing = cleanup;
 })();

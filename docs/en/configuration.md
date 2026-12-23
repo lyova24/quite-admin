@@ -92,7 +92,10 @@ For reflection, use `admin.configure("table_name", options=...)` without a model
 | `writable_protected_fields` | Explicit exceptions to automatic service/privilege-field protection |
 | `group` | Optional nonempty group label for the Home catalog, table search and database schema |
 | `list_editable` | `None` enables eligible displayed fields, a tuple selects fields, `()` disables inline edits |
-| `pagination` | `"offset"` for totals/page numbers or `"cursor"` for count-free sorted traversal |
+| `pagination` | `"offset"` for numbered pages or `"cursor"` for count-free traversal |
+| `show_total` | `True` by default. Set to `False` to skip the total on numbered pages |
+| `deferred_fields` | Tuple of text or JSON list columns to load on demand. Default `()` |
+| `partial_navigation` | Update the current list in place with JavaScript. Default `False` |
 | `input_fields` | Tuple of form-only `Field` definitions consumed by a handler/service |
 | `create_schema`, `update_schema` | Optional Pydantic 2 models validating submitted values |
 | `create_handler`, `update_handler` | Per-model services replacing native creation/editing; see [services and schemas](extensions.md) |
@@ -325,6 +328,46 @@ If a linked label or the refreshed list times out after the save, reload the lis
 see current values. The write has already succeeded.
 
 ## Large tables and query deadlines {#large-collections-and-query-deadlines}
+
+To keep numbered pages for a registered `orders` table with a large text description,
+configure it before mounting the admin. Each of the three performance settings works
+independently. This example also disables free-text search to avoid scanning descriptions.
+
+```python
+from quite_admin import ModelOptions
+
+admin.configure(
+    "orders",
+    options=ModelOptions(
+        list_fields=("id", "created_at", "description"),
+        search_fields=(),
+        show_total=False,
+        deferred_fields=("description",),
+        partial_navigation=True,
+    ),
+)
+```
+
+- `show_total=False` fetches up to one extra row to decide whether to offer **Next**.
+  The heading shows the number of records on this page. An empty page beyond the end
+  redirects to page one with the same filters and order. Deep pages still use OFFSET.
+  Cursor pagination always skips the total. With the default exact total, built-in
+  adapters can skip a separate count if a short page proves where the results end.
+- `deferred_fields` omits those columns from the list projection and inline editing.
+  **Show value** reads the record again, checks both list and view permissions and
+  displays only the chosen value as text. Without JavaScript the link opens the record.
+  Choose visible text or JSON columns in the list, excluding primary keys, foreign keys
+  and an explicit `record_label`. Search, filters and offset sorting can still use
+  these fields in the database. Cursor sorting on a deferred field is unavailable.
+  The record form and authorized exports can still read the full values.
+- `partial_navigation=True` lets the built-in list update search, filters, sorting
+  and pagination without loading the sidebar again. Each request still checks permissions.
+  Back and Forward work with the list URL. Ordinary links and forms work without JavaScript.
+
+All built-in adapters support these settings. A custom adapter needs
+[`list_slice` for numbered pages without totals](custom-adapters.md).
+These options reduce work per page. Sorting by an unindexed field may still require
+a scan of all matching rows and exceed the database deadline.
 
 For a large table, use `ModelOptions(pagination="cursor")`. Every built-in adapter
 supports this mode. It reads at most one extra record to show Next/Previous, without an

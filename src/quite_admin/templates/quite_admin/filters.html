@@ -7,10 +7,10 @@
   {% if filter_errors %}<div class="alert" role="alert">{{ t('Please correct the highlighted filters.') }}{% if filter_errors.get('__all__') %}<p>{{ t(filter_errors['__all__']) }}</p>{% endif %}</div>{% endif %}
   <div class="filter-grid">
   {% set labels = {'eq': 'Equals', 'ne': 'Does not equal', 'icontains': 'Contains', 'not_icontains': 'Does not contain', 'istartswith': 'Starts with', 'iendswith': 'Ends with', 'in': 'Is one of', 'on': 'On date', 'gt': 'Greater than', 'gte': 'At least', 'lt': 'Less than', 'lte': 'At most', 'is_null': 'Empty values', 'is_empty': 'Is empty text'} %}
-  {% for field in filter_fields %}
-  {% set state = namespace(open=false) %}{% for name, pair in filter_parameters.items() if pair[0].name == field.name %}{% if filter_values.get(name) or filter_errors.get(name) %}{% set state.open=true %}{% endif %}{% endfor %}
+  {% for field in filter_fields %}{% set parameters = filters_by_field.get(field.name, ()) %}
+  {% set state = namespace(open=false) %}{% for name, pair in parameters %}{% if filter_values.get(name) or filter_errors.get(name) %}{% set state.open=true %}{% endif %}{% endfor %}
   <details class="filter-field"{% if state.open %} open{% endif %}><summary>{{ field.label }}</summary>
-    {% for name, pair in filter_parameters.items() if pair[0].name == field.name %}{% set op = pair[1] %}
+    {% for name, pair in parameters %}{% set op = pair[1] %}
     <label for="{{ name }}">{{ t(labels[op]) }}</label>
     {% if op in ('is_null','is_empty') %}<select id="{{ name }}" name="{{ name }}"><option value="">{{ t('Any value') }}</option><option value="true"{% if filter_values.get(name) == 'true' %} selected{% endif %}>{{ t('Is NULL' if op == 'is_null' else 'Is empty text') }}</option>{% if op == 'is_null' or 'f.' ~ field.name ~ '.ne' in filter_parameters %}<option value="false"{% if filter_values.get(name) == 'false' %} selected{% endif %}>{{ t('Is not NULL' if op == 'is_null' else 'Is not empty text') }}</option>{% endif %}</select>
     {% elif op == 'in' %}<textarea id="{{ name }}" name="{{ name }}" rows="2" maxlength="8192" placeholder='["open", "done"]'>{{ filter_values.get(name, '') }}</textarea>

@@ -558,11 +558,40 @@ async def test_sorted_page_fetches_only_matching_composite_keys_before_loading_t
         # SQLite's ordinary ascending order places NULLs before the other rows.
         numbered = expected if descending else expected[-2:] + expected[:-2]
         assert offset.records == [{"message": value} for value in numbered[3:6]]
-        assert len(queries) == 2 and "count(" in queries[0].lower()
-        assert " JOIN (SELECT " in queries[1]
+        assert len(queries) == 2 and "count(" in queries[1].lower()
+        assert " JOIN (SELECT " in queries[0]
         queries.clear()
         await adapter.list_window(model, replace(q, columns=("tenant", number, rank)))
         await adapter.list_window(model, replace(q, order_by="tenant"))
         assert all(" JOIN " not in sql for sql in queries)
     finally:
         engine.dispose()
+
+
+async def test_offset_slice_looks_ahead_and_exact_pages_keep_their_totals(backend):
+    adapter, model = backend
+    for i in range(7):
+        await adapter.create(model, {"name": f"Entry {i}", "count": i // 2})
+    query = Query(
+        limit=2,
+        filters=(Filter("count", "gte", 1),),
+        order_by="count",
+        descending=True,
+        columns=("id", "name"),
+    )
+    expected = (await adapter.list(model, replace(query, limit=100))).records
+    assert len(expected) == 5
+    for offset in (0, 2, 3, 4, 6):
+        part = replace(query, offset=offset)
+        window = await adapter.list_slice(model, part)
+        exact = await adapter.list(model, part)
+        assert window.records == exact.records == expected[offset : offset + 2]
+        assert exact.total == len(expected)
+        assert window.has_previous == (offset > 0)
+        assert window.has_next == (offset + 2 < len(expected))
+        assert window.previous_key is window.next_key is None
+    with pytest.raises(ValueError):
+        await adapter.list_slice(model, replace(query, limit=10001))
+    empty = replace(query, filters=(Filter("count", "gt", 10),))
+    assert (await adapter.list(model, empty)).total == 0
+    assert not (await adapter.list_slice(model, empty)).has_next

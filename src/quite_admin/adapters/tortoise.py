@@ -12,7 +12,14 @@ from tortoise.transactions import in_transaction
 from quite_admin.concurrency import CheckedWrites, check_record
 from quite_admin.errors import Conflict, NotFound
 from quite_admin.errors import ValidationError as AdminValidationError
-from quite_admin.pagination import WindowReads, finish_window, validate_window, window_fields
+from quite_admin.pagination import (
+    WindowReads,
+    finish_slice,
+    finish_window,
+    known_total,
+    validate_window,
+    window_fields,
+)
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
 from ._queries import tortoise_filters, validate_query
@@ -86,7 +93,7 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
     async def list(self, model: type, query: Query) -> RecordPage:
         return await self._list(model, query)
 
-    async def _list(self, model, query, *, after=None, before=None, window=False):
+    async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
         schema = validate_query(self, model, query)
         if window:
             validate_window(schema, query, after, before)
@@ -104,7 +111,7 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
             search.append(Q(**query.search_key))
         if search:
             statement = statement.filter(Q(*search, join_type="OR"))
-        total = None if window else await statement.count()
+        unpaged = statement
         pk = model._meta.pk_attr
         order = query.order_by or pk
         reverse = window and before is not None
@@ -155,18 +162,19 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
             ordering = [("-" if query.descending else "") + order]
             if order != pk:
                 ordering.append(pk)
-        statement = statement.order_by(*ordering).limit(query.limit + int(window))
+        statement = statement.order_by(*ordering).limit(query.limit + int(window or simple))
         if not window:
             statement = statement.offset(query.offset)
         if query.columns:
             records = await statement.values(*query.columns)
         else:
             records = [self._record(model, item, schema=schema) for item in await statement]
-        return (
-            finish_window(schema, query, records, after, before)
-            if window
-            else RecordPage(records, total)
-        )
+        if window:
+            return finish_window(schema, query, records, after, before)
+        if simple:
+            return finish_slice(query, records)
+        total = known_total(query, records)
+        return RecordPage(records, await unpaged.count() if total is None else total)
 
     async def get(self, model: type, key: Mapping[str, Any]) -> dict[str, Any] | None:
         self.describe(model).validate_key(key)
@@ -174,7 +182,7 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
         return self._record(model, item) if item is not None else None
 
     # These exact readers share the same record visibility for picker label lookups.
-    _batch_label_reads = (get, list)
+    _native_reads = (get, list, WindowReads.list_slice, TortoiseRelations.related)
 
     async def _write(
         self,

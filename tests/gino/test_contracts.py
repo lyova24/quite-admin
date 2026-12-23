@@ -36,6 +36,7 @@ from tests.test_numeric_limits import (
 from tests.test_pagination import (
     test_cursor_navigation_is_signed_filter_bound_and_permission_checked,
     test_keyset_pages_match_filtered_order_and_support_previous_pages,
+    test_offset_slice_looks_ahead_and_exact_pages_keep_their_totals,
 )
 from tests.test_read_limits import (
     test_admin_limits_queued_reads_and_releases_slots_after_timeouts,

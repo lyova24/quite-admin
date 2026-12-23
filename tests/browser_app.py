@@ -306,3 +306,32 @@ defaults_admin = Admin(
     adapters=[SQLAdapter(engine, include_tables=("defaults",))],
 )
 defaults_admin.mount_fastapi(app, "/defaults")
+
+fast_admin = Admin(
+    auth=PasswordAuth.single_user("admin", "browser-test-password"),
+    secret_key="browser-fast-lists-" * 3,
+    secure_cookies=False,
+    check_for_updates=False,
+    session_cookie="fast_session",
+    storage=f"{_storage.name}/fast.sqlite3",
+    history_enabled=False,
+    adapters=[SQLAdapter(engine, include_tables=("previews", "entries", "customers"))],
+)
+fast_admin.configure(
+    "previews",
+    options=ModelOptions(
+        list_fields=("id", "title", "body", "payload"),
+        deferred_fields=("body", "payload"),
+        partial_navigation=True,
+        show_total=False,
+    ),
+)
+fast_admin.configure(
+    "entries",
+    options=ModelOptions(
+        list_fields=("id", "name", "count", "active", "customer_id"),
+        pagination="cursor",
+        partial_navigation=True,
+    ),
+)
+fast_admin.mount_fastapi(app, "/fast")

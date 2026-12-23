@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from tortoise.exceptions import IntegrityError
+from tortoise.models import Model
 from tortoise.transactions import in_transaction
 
 from quite_admin.concurrency import check_record, check_relation, guarded
@@ -9,7 +10,7 @@ from quite_admin.relations import Junction, Relation
 from quite_admin.schema import Field, RecordPage
 
 from ._queries import tortoise_filters
-from ._relations import validate_selections
+from ._relations import relation_changes, selection_batches, validate_selections
 
 
 class TortoiseRelations:
@@ -191,8 +192,25 @@ class TortoiseRelations:
                         raise Conflict("This relationship is read only.")
                     if relation.kind in {"one_to_one", "many_to_one"} and len(keys) > 1:
                         raise Conflict("Choose a single related record.")
+                    target = relation.target
+                    pk, batches = selection_batches(
+                        self.describe(target),
+                        keys,
+                        enabled=getattr(target.filter, "__func__", None) is Model.filter.__func__,
+                    )
+                    indexed = {}
+                    for batch in batches:
+                        locked = await (
+                            target.filter(**{pk + "__in": batch})
+                            .using_db(connection)
+                            .order_by(pk)
+                            .select_for_update()
+                        )
+                        indexed.update((row.pk, row) for row in locked)
                     targets = [
-                        await relation.target.filter(**target_key)
+                        indexed[target_key[pk]]
+                        if pk is not None and target_key[pk] in indexed
+                        else await target.filter(**target_key)
                         .using_db(connection)
                         .select_for_update()
                         .first()
@@ -216,14 +234,13 @@ class TortoiseRelations:
                     if relation.source_fields:
                         continue
                     previous = await self._related_query(parent, name).using_db(connection)
-                    removed = [item for item in previous if item not in targets]
+                    removed, added = relation_changes(previous, targets, lambda item: item.pk)
                     if removed and not relation.can_detach:
                         raise Conflict("This relationship cannot be detached.")
                     if relation.kind == "many_to_many":
                         manager = getattr(parent, name)
                         if removed:
                             await manager.remove(*removed, using_db=connection)
-                        added = [item for item in targets if item not in previous]
                         if added:
                             await manager.add(*added, using_db=connection)
                     else:
@@ -234,7 +251,7 @@ class TortoiseRelations:
                             await item.save(
                                 using_db=connection, update_fields=[field.relation_field]
                             )
-                        for item in targets:
+                        for item in added:
                             setattr(item, field.relation_field, getattr(parent, source))
                             await item.save(
                                 using_db=connection, update_fields=[field.relation_field]

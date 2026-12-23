@@ -70,6 +70,13 @@ The lockfile verifies pinned versions; the separate endpoint workflow tests exac
 floors and fresh resolutions. See [dependency compatibility](dependency-compatibility.md)
 for commands, ranges and artifact interpretation.
 
+Run `uv run python scripts/benchmark_lists.py` to compare authenticated list responses
+on a temporary SQLite database with 40 columns and 100 displayed rows. CI runs this
+on Python 3.12. It checks SQL counts and HTML size limits for the default list, a list
+with deferred text and no total, and its partial response. The job summary reports
+median and p95 latency over 30 requests per mode after warm-up. Compare timings on the
+same machine under similar load. Timing differences alone do not fail CI.
+
 ## Build the Diplodoc documentation
 
 English in `docs/en` is the primary source; Russian in `docs/ru` is its translation.

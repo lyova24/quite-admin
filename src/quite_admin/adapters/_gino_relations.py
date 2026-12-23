@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from operator import attrgetter
 
 from sqlalchemy import and_, exists, false, select
 
@@ -8,6 +9,7 @@ from quite_admin.concurrency import check_record, check_relation, guarded
 from quite_admin.errors import Conflict, NotFound
 from quite_admin.schema import RelatedFilter
 
+from ._relations import relation_changes, selection_batches
 from ._sql_metadata import SQLRelationMetadata, junction_changes, related_predicates
 
 
@@ -151,6 +153,8 @@ class GinoRelations:
         )
 
     async def save_relations(self, model, values, selections, *, key=None):
+        from .gino import GinoAdapter
+
         schema = self.describe(model)
         schema.validate_values(values, creating=key is None)
         if key is not None:
@@ -164,8 +168,9 @@ class GinoRelations:
                 raise Conflict("This relationship is read only.")
             if link.relation.kind in {"one_to_one", "many_to_one"} and len(keys) > 1:
                 raise Conflict("Choose a single related record.")
+            target_schema = self.describe(link.relation.target)
             for target_key in keys:
-                self.describe(link.relation.target).validate_key(target_key)
+                target_schema.validate_key(target_key)
 
         async with self._transaction() as connection:
             if key is not None and guarded():
@@ -183,11 +188,12 @@ class GinoRelations:
                             self._condition(link, self._record(model, original))
                         ).with_for_update()
                     )
+                    target_schema = self.describe(target)
                     check_relation(
                         model,
                         relation_name,
-                        self.describe(target),
-                        [self._record(target, row) for row in previous],
+                        target_schema,
+                        [self._record(target, row, schema=target_schema) for row in previous],
                     )
             changes = dict(values)
             targets = {}
@@ -196,15 +202,28 @@ class GinoRelations:
                 target = link.relation.target
                 # Deduplicate selections without relying on driver-specific keys.
                 unique = {tuple(sorted(target_key.items())): target_key for target_key in keys}
+                pk, batches = selection_batches(
+                    self.describe(target),
+                    unique.values(),
+                    enabled=getattr(self._where, "__func__", None) is GinoAdapter._where,
+                )
+                indexed = {}
+                for batch in batches:
+                    column = getattr(target, pk)
+                    statement = target.query.where(column.in_(batch)).order_by(column)
+                    locked = await connection.all(statement.with_for_update())
+                    indexed.update((getattr(row, pk), row) for row in locked)
                 rows = [
-                    await connection.first(
+                    indexed[target_key[pk]]
+                    if pk is not None and target_key[pk] in indexed
+                    else await connection.first(
                         target.query.where(self._where(target, target_key)).with_for_update()
                     )
                     for target_key in unique.values()
                 ]
                 if any(row is None for row in rows):
                     raise NotFound("Related record not found.")
-                targets[name] = [self._record(target, row) for row in rows]
+                targets[name] = rows
                 if not link.reverse and link.through is None:
                     if not rows and not link.relation.can_detach:
                         raise Conflict("A related record is required.")
@@ -224,31 +243,25 @@ class GinoRelations:
                     target.query.where(self._condition(link, parent)).with_for_update()
                 )
                 if link.through is not None:
-                    linked = (
-                        {field: getattr(row, field) for field in link.remote} for row in previous
-                    )
-                    for statement in junction_changes(link, parent, linked, rows):
+
+                    def linked(items, fields=link.remote):
+                        return [{field: getattr(row, field) for field in fields} for row in items]
+
+                    for statement in junction_changes(link, parent, linked(previous), linked(rows)):
                         await connection.status(statement)
                     continue
                 keys = tuple(field.name for field in self.describe(target).primary_keys)
-                selected = {tuple(row[k] for k in keys) for row in rows}
-                removed = [
-                    row for row in previous if tuple(getattr(row, k) for k in keys) not in selected
-                ]
+                removed, added = relation_changes(previous, rows, attrgetter(*keys))
                 if removed and not link.relation.can_detach:
                     raise Conflict("This relationship cannot be detached.")
                 # Release a unique 1:1 FK before assigning its replacement.
                 for row in removed:
                     await row.update(**dict.fromkeys(link.remote)).apply(bind=connection)
-                for row in rows:
-                    await self._persist(
-                        connection,
-                        target,
-                        {
-                            remote: parent[local]
-                            for local, remote in zip(link.local, link.remote, strict=True)
-                        },
-                        key={field: row[field] for field in keys},
-                    )
+                changes = {
+                    remote: parent[local]
+                    for local, remote in zip(link.local, link.remote, strict=True)
+                }
+                for row in added:
+                    await row.update(**changes).apply(bind=connection)
             identity = {field.name: parent[field.name] for field in schema.primary_keys}
             return await self._persist(connection, model, {}, key=identity)

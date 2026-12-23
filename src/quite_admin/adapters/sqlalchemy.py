@@ -13,7 +13,9 @@ from quite_admin.concurrency import CheckedWrites, check_record, sqlite_session_
 from quite_admin.errors import Conflict, NotFound, ValidationError
 from quite_admin.pagination import (
     WindowReads,
+    finish_slice,
     finish_window,
+    known_total,
     validate_window,
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
@@ -168,7 +170,7 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
     async def list(self, model: type, query: Query) -> RecordPage:
         return await self._list(model, query)
 
-    async def _list(self, model, query, *, after=None, before=None, window=False):
+    async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
         schema = validate_query(self, model, query)
         if window:
             validate_window(schema, query, after, before)
@@ -206,11 +208,7 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
             )
             if search is not None:
                 statement = statement.where(search)
-            count = (
-                None
-                if window
-                else session.scalar(select(func.count()).select_from(statement.subquery()))
-            )
+            unpaged = statement
 
             def column(name):
                 return getattr(model, name)
@@ -225,6 +223,7 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
                 after=after,
                 before=before,
                 window=window,
+                simple=simple,
             )
             if query.columns:
                 records = [dict(row) for row in session.execute(statement).mappings()]
@@ -233,11 +232,14 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
                     self._record(model, item, schema=schema)
                     for item in session.scalars(statement).unique().all()
                 ]
-            return (
-                finish_window(schema, query, records, after, before)
-                if window
-                else RecordPage(records, count or 0)
-            )
+            if window:
+                return finish_window(schema, query, records, after, before)
+            if simple:
+                return finish_slice(query, records)
+            total = known_total(query, records) if query.columns else None
+            if total is None:
+                total = session.scalar(select(func.count()).select_from(unpaged.subquery()))
+            return RecordPage(records, total or 0)
 
         return await self._run(operation, read=True)
 
@@ -251,7 +253,7 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
         return await self._run(operation, read=True)
 
     # These exact readers share the same record visibility for picker label lookups.
-    _batch_label_reads = (get, list)
+    _native_reads = (get, list, WindowReads.list_slice, SQLAlchemyRelations.related)
 
     async def create(self, model: type, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)

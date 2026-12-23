@@ -137,6 +137,9 @@ class ModelOptions:
     update_handler: Callable[..., Any] | None = None
     bulk_delete: bool = True
     bulk_actions: tuple[RecordAction, ...] = ()
+    show_total: bool = True
+    deferred_fields: tuple[str, ...] = ()
+    partial_navigation: bool = False
 
     def validate(self, schema: ModelSchema) -> None:
         if not isinstance(self.bulk_delete, bool):
@@ -170,9 +173,34 @@ class ModelOptions:
             raise TypeError("Model write handlers must be callable.")
         if self.pagination not in {"offset", "cursor"}:
             raise ValueError("pagination must be offset or cursor.")
+        if not isinstance(self.show_total, bool):
+            raise ValueError("show_total must be a boolean.")
+        if not isinstance(self.partial_navigation, bool):
+            raise ValueError("partial_navigation must be a boolean.")
         if self.group is not None and (not isinstance(self.group, str) or not self.group.strip()):
             raise ValueError("group must be a nonempty label or None.")
         fields = schema.by_name
+        if not isinstance(self.deferred_fields, (tuple, list)) or not all(
+            isinstance(name, str) for name in self.deferred_fields
+        ):
+            raise ValueError("deferred_fields must be a sequence of field names.")
+        if self.deferred_fields:
+            visible = {item.name: item for item in self.visible_fields(schema)}
+            listed = self.list_fields if self.list_fields is not None else tuple(visible)[:6]
+            for name in self.deferred_fields:
+                item = visible.get(name)
+                if (
+                    item is None
+                    or name not in listed
+                    or item.primary_key
+                    or item.foreign_key
+                    or name == self.record_label
+                    or item.kind not in {"string", "json"}
+                ):
+                    raise ValueError(
+                        "deferred_fields requires visible text or JSON list columns "
+                        "outside keys and record_label."
+                    )
         for name, options in self.fields.items():
             if options.relation_label is not None and (
                 not isinstance(options.relation_label, str)

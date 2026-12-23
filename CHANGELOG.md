@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.7 — 2026-12-24
+
+- Prepare label fields and filter controls once per list, reuse formatted cells and generate each row key once.
+- Skip redundant counts on short pages that establish the exact total. Batch compatible foreign-key labels and related form selections, and reuse identical first pages of picker choices.
+- Check selected targets in batches of up to 500 simple keys. Preserve transaction, locking and revision checks. Unchanged reverse links no longer trigger child saves or UPDATE triggers.
+- Add three independent, opt-in table settings. Use `show_total=False` for numbered pages without a total, `deferred_fields` for text or JSON loaded on demand, and `partial_navigation=True` to update search, filters, sorting and pagination in place.
+- Track SQL counts, response size, median latency and p95 on a repeatable, authenticated list workload in CI.
+
 ## 0.9.3 — 2026-12-24
 
 - Reduce sort work on wide lists in GINO, SQL reflection and SQLAlchemy/SQLModel. Select page keys and the sort column first, then load the requested fields for those keys in the same SQL statement. Keep filters, global ordering, primary-key ties and cursor direction intact.

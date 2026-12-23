@@ -8,8 +8,38 @@ from ..config import FieldOptions
 from ..schema import Filter, Query
 
 
+def lookup_reader(adapter):
+    """Only native readers with the same visibility can share a bounded lookup."""
+    cls = type(adapter)
+    readers = cls.__dict__.get("_native_reads")
+    if readers and all(
+        getattr(getattr(adapter, name, None), "__func__", None) is expected
+        for name, expected in zip(("get", "list", "list_slice", "related"), readers, strict=True)
+    ):
+        return adapter.list_slice
+    return None
+
+
+async def lookup_rows(read, target, remote, columns, values):
+    """Batch by target primary key, respecting bind limits and the admin read budget."""
+    reader = lookup_reader(target.adapter) or target.adapter.list
+    values = tuple(dict.fromkeys(value for value in values if value is not None))
+    found = {}
+    for start in range(0, len(values), 500):
+        batch = values[start : start + 500]
+        page = await read(
+            reader,
+            target.model,
+            Query(limit=len(batch), filters=(Filter(remote, "in", batch),), columns=columns),
+        )
+        found.update((str(row[remote]), row) for row in page.records)
+    return found
+
+
 class ForeignKeyViews:
-    async def _foreign_key_cells(self, request, resource, columns, records, *, return_to=None):
+    async def _foreign_key_cells(
+        self, request, resource, columns, records, *, row_keys=None, return_to=None
+    ):
         fields = [item for item in columns if item.foreign_key]
         if not fields or not records:
             return {}
@@ -21,7 +51,7 @@ class ForeignKeyViews:
         if inspect.isawaitable(relations):
             relations = await relations
         relations = tuple(relations)
-        cells = {}
+        groups = {}
         for field in fields:
             candidates = []
             for relation in relations:
@@ -66,37 +96,48 @@ class ForeignKeyViews:
             label = visible.get(
                 resource.options.fields.get(field.name, FieldOptions()).relation_label
             )
-            values = tuple(
-                dict.fromkeys(row[field.name] for row in records if row.get(field.name) is not None)
+            projection = target._projection(
+                (remote, *((label.name,) if label else ())), labels=False
             )
-            if not values:
-                continue
-            linked = await self._read(
-                target.adapter.list,
-                target.model,
-                Query(
-                    limit=len(values),
-                    filters=(Filter(remote, "in", values),),
-                    columns=target._projection(
-                        (remote, *((label.name,) if label else ())), labels=False
-                    ),
-                ),
+            merge = (
+                lookup_reader(target.adapter)
+                and len(target.schema.primary_keys) == 1
+                and target.schema.primary_keys[0].name == remote
+                and target.schema.primary_keys[0].kind in {"integer", "uuid"}
             )
-            lookup = {str(row[remote]): row for row in linked.records}
-            for record in records:
-                value = record.get(field.name)
-                row = lookup.get(str(value)) if value is not None else None
-                if row is None:
-                    continue
-                text = (
-                    label.format(row[label.name])
-                    if label and row.get(label.name) is not None
-                    else field.format(value)
-                )
-                cells.setdefault(resource.schema.record_key(record), {})[field.name] = {
-                    "text": text,
-                    "href": self._navigation_url(
-                        request, f"/models/{target.slug}/{target.schema.record_key(row)}", return_to
-                    ),
-                }
+            group = (target.slug, remote, projection, None if merge else field.name)
+            groups.setdefault(group, []).append((target, field, label))
+
+        cells = {}
+        if row_keys is None:
+            row_keys = tuple(resource.schema.record_key(row) for row in records)
+        for (_, remote, projection, _), group in groups.items():
+            target = group[0][0]
+            lookup = await lookup_rows(
+                self._read,
+                target,
+                remote,
+                projection,
+                (row.get(field.name) for _, field, _ in group for row in records),
+            )
+            links = {}
+            for target, field, label in group:
+                for key, record in zip(row_keys, records, strict=True):
+                    value = record.get(field.name)
+                    identity = str(value) if value is not None else None
+                    row = lookup.get(identity)
+                    if row is None:
+                        continue
+                    text = (
+                        label.format(row[label.name])
+                        if label and row.get(label.name) is not None
+                        else field.format(value)
+                    )
+                    if identity not in links:
+                        links[identity] = self._navigation_url(
+                            request,
+                            f"/models/{target.slug}/{target.schema.record_key(row)}",
+                            return_to,
+                        )
+                    cells.setdefault(key, {})[field.name] = {"text": text, "href": links[identity]}
         return cells

@@ -92,7 +92,11 @@ CSRF и revision-токены. При замене всей формы нужн�
 
 В режиме cursor `result` — `RecordWindow` с `records`, без точного `total`.
 Для навигации используйте `cursor_mode`, `cursor_previous_url`, `cursor_next_url`.
-Обычный offset возвращает `RecordPage`. Шаблоны должны учитывать выбранный режим.
+По умолчанию offset возвращает `RecordPage`. С `show_total=False` в этом режиме
+доступен `RecordWindow` с `has_next` и `has_previous` для ссылок с номерами страниц.
+Отложенных полей в записях списка нет. Во встроенном частичном ответе отсутствует
+содержимое навигации. При переопределении шаблона учитывайте
+[настройки списка](configuration.md#bolshie-kollekcii-i-vremya-zaprosov).
 
 ## Изменения и deprecation
 

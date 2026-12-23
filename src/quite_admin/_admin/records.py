@@ -39,6 +39,7 @@ class RecordViews:
             name: item
             for name, item in writable.items()
             if name in listed
+            and name not in resource.options.deferred_fields
             and name in resource.schema.by_name
             and (configured is None or name in configured)
             and item.kind not in {"binary", "unsupported", "password"}
@@ -47,6 +48,18 @@ class RecordViews:
             and resource.options.fields.get(name, FieldOptions()).display in {None, "text"}
             and resource.options.fields.get(name, FieldOptions()).url_template is None
         }
+
+    async def _deferred_value(self, request):
+        resource = await self._resource(request, "view")
+        if not await self._allowed(request, resource, "list"):
+            raise HTTPException(403, "Permission denied.")
+        name = request.path_params["field"]
+        visible = {field.name: field for field in resource.options.visible_fields(resource.schema)}
+        if name not in resource.options.deferred_fields or name not in visible:
+            raise NotFound("Record not found.")
+        record = await self._record(resource, request.path_params["key"])
+        value = record.get(name)
+        return JSONResponse({"text": visible[name].format(value) if value is not None else "—"})
 
     async def _inline_edit(self, request):
         resource = await self._resource(request, "edit")
@@ -96,6 +109,7 @@ class RecordViews:
                 )
         visible = resource.options.visible_fields(resource.schema)
         listed = resource.options.list_fields or tuple(item.name for item in visible[:6])
+        listed = set(listed) - set(resource.options.deferred_fields)
         refresh_required = False
         try:
             related = await self._foreign_key_cells(
@@ -124,7 +138,9 @@ class RecordViews:
                 "raw_boolean": record.get(name) if field.kind == "boolean" else None,
                 "csrf": self._csrf(request),
                 "revision": self._revision_token(request, resource, record, []),
-                "label_record": resource.record_label(record),
+                "label_record": resource._row_formatter(
+                    {item.name: item for item in visible}, deferred=resource.options.deferred_fields
+                )(record).label,
                 "cells": {
                     item.name: {
                         "text": self.gettext("True" if record[item.name] else "False")

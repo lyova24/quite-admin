@@ -1517,7 +1517,7 @@ wheels = [
 
 [[package]]
 name = "quite-admin"
-version = "0.9.3"
+version = "0.9.7"
 source = { editable = "." }
 dependencies = [
     { name = "anyio" },

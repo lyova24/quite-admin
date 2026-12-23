@@ -12,7 +12,7 @@ from starlette.responses import RedirectResponse, Response
 
 from .. import filters as list_filters
 from ..errors import NotFound, QueryTimeout
-from ..pagination import WindowAdapter
+from ..pagination import RecordWindow, WindowAdapter, slice_reader
 from ..schema import Query, RecordPage, RelatedFilter
 
 
@@ -20,6 +20,8 @@ class ListingViews:
     async def _list(self, request: Request) -> Response:
         resource = await self._resource(request, "list")
         cursor_mode = resource.options.pagination == "cursor"
+        simple = not cursor_mode and not resource.options.show_total
+        deferred = resource.options.deferred_fields
         try:
             page = max(1, int(request.query_params.get("page", "1")))
             limit = min(100, max(1, int(request.query_params.get("limit", "25"))))
@@ -45,6 +47,7 @@ class ListingViews:
                 for item in fields
                 if item.kind not in {"json", "binary", "unsupported", "password"}
             }
+        cursor_sortable.difference_update(deferred)
         if cursor_mode and (page != 1 or order is not None and order not in cursor_sortable):
             raise HTTPException(
                 400, "Cursor pagination requires a supported sort field and no page number."
@@ -113,7 +116,9 @@ class ListingViews:
             filters=filters,
             related=tuple(related),
             columns=resource._projection(
-                [item.name for item in columns] + ([order] if cursor_mode and order else [])
+                [item.name for item in columns if item.name not in deferred]
+                + ([order] if cursor_mode and order else []),
+                deferred=deferred,
             ),
         )
         if "export" in request.query_params:
@@ -123,7 +128,7 @@ class ListingViews:
         base = self._url(request, f"/models/{resource.slug}/")
         window = after = before = None
         if filter_errors:
-            result = RecordPage([], 0)
+            result = RecordWindow([], False, False) if simple else RecordPage([], 0)
         else:
             if cursor_mode:
                 if not isinstance(resource.adapter, WindowAdapter):
@@ -134,7 +139,9 @@ class ListingViews:
             else:
                 if "after" in request.query_params or "before" in request.query_params:
                     raise HTTPException(400, "Cursor parameters require cursor pagination.")
-                read = resource.adapter.list
+                read = slice_reader(resource.adapter) if simple else resource.adapter.list
+                if read is None:
+                    raise HTTPException(400, "This adapter requires page totals.")
                 boundaries = {}
             try:
                 result = await self._read(read, resource.model, query, **boundaries)
@@ -173,6 +180,8 @@ class ListingViews:
                 return RedirectResponse(
                     query_url(after=None, before=None, page=None), status_code=303
                 )
+            if simple and page > 1:
+                return RedirectResponse(query_url(page=1), status_code=303)
             if not cursor_mode and page > 1 and query.offset >= result.total:
                 last = max(1, (result.total + limit - 1) // limit)
                 return RedirectResponse(query_url(page=last), status_code=303)
@@ -188,6 +197,20 @@ class ListingViews:
         for item in active:
             item["remove_url"] = query_url(**{**dict.fromkeys(item["parameters"]), "page": 1})
 
+        filter_parameters = list_filters.parameters(
+            filter_fields, list_filters.supported(resource), request.query_params
+        )
+        filters_by_field = {}
+        for name, pair in filter_parameters.items():
+            filters_by_field.setdefault(pair[0].name, []).append((name, pair))
+
+        def inline_endpoint(record, name, key=None):
+            # Existing custom templates can still pass just the record and field.
+            if key is None:
+                key = resource.schema.record_key(record)
+            return f"{base}{key}/inline/{quote(name, safe='')}"
+
+        row_keys = tuple(resource.schema.record_key(record) for record in result.records)
         export_columns = []
         if permissions["view"]:
             export_columns = await self._export_columns(request, resource)
@@ -197,17 +220,21 @@ class ListingViews:
             request,
             "quite_admin/list.html",
             listing_page=True,
+            simple=simple,
+            deferred_endpoint=lambda key, name: f"{base}{key}/field/{quote(name, safe='')}",
+            list_fragment=(
+                resource.options.partial_navigation
+                and request.headers.get("X-Quite-Admin-List") == "1"
+            ),
             return_to=return_to,
             inline_fields=inline_fields,
+            row_keys=row_keys,
             foreign_key_cells=await self._foreign_key_cells(
-                request, resource, columns, result.records, return_to=return_to
+                request, resource, columns, result.records, row_keys=row_keys, return_to=return_to
             ),
             bulk_actions=bulk_actions,
-            inline_endpoint=lambda record, name: self._url(
-                request,
-                f"/models/{resource.slug}/{resource.schema.record_key(record)}/inline/"
-                + quote(name, safe=""),
-            ),
+            inline_endpoint=inline_endpoint,
+            display_row=resource._row_formatter(visible, deferred=deferred),
             form_messages=self._form_messages(),
             export_columns=export_columns,
             export_params=[
@@ -219,14 +246,14 @@ class ListingViews:
             trusted_scripts=("listing.js",)
             + (("forms.js",) if inline_fields or filter_descriptors else ())
             + (("filters.js",) if filter_descriptors else ())
-            + (("inline.js",) if inline_fields else ()),
+            + (("inline.js",) if inline_fields else ())
+            + (("list-navigation.js",) if resource.options.partial_navigation else ()),
             filter_descriptors=filter_descriptors,
             filter_messages=list_filters.messages(self.gettext),
             filter_errors_json={key: self.gettext(value) for key, value in filter_errors.items()},
             filter_fields=filter_fields,
-            filter_parameters=list_filters.parameters(
-                filter_fields, list_filters.supported(resource), request.query_params
-            ),
+            filter_parameters=filter_parameters,
+            filters_by_field=filters_by_field,
             filter_values=dict(request.query_params),
             filter_errors=filter_errors,
             active_filters=active,

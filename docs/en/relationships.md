@@ -10,6 +10,18 @@ Supported backends: synchronous/asynchronous SQLAlchemy, synchronous/asynchronou
 Peewee, Tortoise and [GINO 1.0.x / PostgreSQL](gino.md). ORM adapters use native ORM operations; SQL reflection uses database constraints.
 Scalar changes and all submitted relationship changes commit together or roll back together.
 
+When several foreign keys point to the same table, built-in readers can share a query
+for compatible labels and reuse the first page of identical picker options. SQL
+reflection and GINO can also load existing direct selections together for integer
+or UUID primary keys. Target permissions and field visibility still apply.
+
+On save, built-in adapters can check selected targets in batches of up to 500 single
+integer, UUID or string keys. Composite keys and custom readers retain individual
+lookups where needed. Existing transaction, lock and revision checks still apply.
+Saving the same reverse selection skips writes to unchanged child records. If your
+application relies on a child `save` hook or an UPDATE trigger firing on every parent
+save, move that work to the parent save path.
+
 SQL reflection and GINO change only added or removed many-to-many links. Renaming a
 product while keeping its tags leaves the existing link rows and their dependents intact.
 If two foreign keys share a column such as `team_id`, select a target with the same

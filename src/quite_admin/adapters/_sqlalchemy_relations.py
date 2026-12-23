@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from sqlalchemy import String, func, inspect, or_, select
-from sqlalchemy.orm import with_parent
+from sqlalchemy.orm import Session, with_parent
 
 from quite_admin.concurrency import check_record, check_relation, guarded, sqlite_session_lock
 from quite_admin.errors import Conflict, NotFound
@@ -13,8 +13,39 @@ from quite_admin.schema import Query, RecordPage
 
 from ._queries import ordering as order_expressions
 from ._queries import predicates
-from ._relations import validate_selections
+from ._relations import selection_batches, validate_selections
 from ._sql_metadata import _unique, junction_fields
+
+
+def _target_keys(schema, rows):
+    # A relationship revision covers identities only. Reading other attributes
+    # here would trigger a separate load for every row with deferred columns.
+    fields = schema.primary_keys
+    return [{f.name: getattr(row, f.name) for f in fields} for row in rows if row is not None]
+
+
+def _lock_targets(session, target, schema, keys):
+    # A host Session may enforce additional record policies in get().
+    pk, batches = selection_batches(
+        schema, keys, enabled=getattr(session.get, "__func__", None) is Session.get
+    )
+    indexed = {}
+    for batch in batches:
+        column = getattr(target, pk)
+        statement = (
+            select(target)
+            .where(column.in_(batch))
+            .order_by(column)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        indexed.update((getattr(row, pk), row) for row in session.scalars(statement).unique())
+    return [
+        indexed[key[pk]]
+        if pk is not None and key[pk] in indexed
+        else session.get(target, dict(key), with_for_update=True)
+        for key in keys
+    ]
 
 
 class SQLAlchemyRelations:
@@ -285,23 +316,10 @@ class SQLAlchemyRelations:
                             list(linked) if prop.uselist else [linked] if linked is not None else []
                         )
                         target = available[relation_name].target
-                        locked = [
-                            session.get(
-                                target,
-                                {
-                                    f.name: getattr(row, f.name)
-                                    for f in self.describe(target).primary_keys
-                                },
-                                with_for_update=True,
-                            )
-                            for row in previous
-                        ]
-                        check_relation(
-                            model,
-                            relation_name,
-                            self.describe(target),
-                            [self._record(target, row) for row in locked if row is not None],
-                        )
+                        schema = self.describe(target)
+                        keys = _target_keys(schema, previous)
+                        locked = _lock_targets(session, target, schema, keys)
+                        check_relation(model, relation_name, schema, _target_keys(schema, locked))
                 session.add(parent)
                 with session.no_autoflush:
                     for name, value in values.items():
@@ -313,10 +331,9 @@ class SQLAlchemyRelations:
                         prop = inspect(model).relationships[name]
                         if not prop.uselist and len(keys) > 1:
                             raise Conflict("Choose a single related record.")
-                        targets = [
-                            session.get(relation.target, dict(target_key), with_for_update=True)
-                            for target_key in keys
-                        ]
+                        targets = _lock_targets(
+                            session, relation.target, self.describe(relation.target), keys
+                        )
                         if any(target is None for target in targets):
                             raise NotFound("Related record not found.")
                         current = getattr(parent, name)

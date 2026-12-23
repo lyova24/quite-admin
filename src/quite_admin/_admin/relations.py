@@ -12,6 +12,7 @@ from ..config import FieldOptions
 from ..errors import NotFound, ValidationError
 from ..relations import RelationAdapter
 from ..schema import Filter, Query
+from .foreign_keys import lookup_reader, lookup_rows
 
 
 class RelationViews:
@@ -23,6 +24,7 @@ class RelationViews:
         visible = {item.name: item for item in target.options.visible_fields(target.schema)}
         return {
             "label_configured": bool(labels),
+            "display_row": target._row_formatter(visible),
             "label_field": visible.get(next(iter(labels))) if len(labels) == 1 else None,
             "identity_fields": tuple(
                 field for field in target.schema.primary_keys if field.name in visible
@@ -35,7 +37,7 @@ class RelationViews:
     def _related_label(self, editor, record):
         target = editor["target"]
         if not editor["label_configured"]:
-            return target.record_label(record)
+            return editor["display_row"](record).label
         field = editor["label_field"]
         if field is not None and record.get(field.name) is not None:
             return field.format(record[field.name])[:200]
@@ -43,7 +45,9 @@ class RelationViews:
 
     def _picker_projection(self, editor, names=()):
         field = editor["label_field"]
-        return editor["target"]._projection((*names, *((field.name,) if field else ())))
+        return editor["target"]._projection(
+            (*names, *((field.name,) if field else ())), labels=not editor["label_configured"]
+        )
 
     async def _list_relation_filters(self, request, resource):
         if not getattr(resource.adapter, "supports_related_filters", False):
@@ -130,36 +134,87 @@ class RelationViews:
             )
         return editors
 
+    async def _direct_selections(self, resource, record, editors):
+        # Only physical forward FKs have identical semantics to a PK lookup.
+        # ORM relationships can have extra join conditions or scope filters.
+        adapter = resource.adapter
+        if not (getattr(adapter, "_physical_foreign_keys", False) and lookup_reader(adapter)):
+            return {}
+        groups = {}
+        for editor in editors:
+            relation, target = editor["relation"], editor["target"]
+            pk = target.schema.primary_keys
+            if (
+                relation.kind not in {"many_to_one", "one_to_one"}
+                or relation.through is not None
+                or len(relation.source_fields) != 1
+                or len(pk) != 1
+                or pk[0].kind not in {"integer", "uuid"}
+                or relation.target_key_fields != (pk[0].name,)
+            ):
+                continue
+            local = relation.source_fields[0]
+            if local not in record or resource.schema.by_name[local].kind != pk[0].kind:
+                continue
+            value = record[local]
+            if value is not None:
+                if isinstance(value, bool) or not isinstance(value, pk[0].python_type):
+                    continue
+                try:
+                    target.schema.validate_key({pk[0].name: value})
+                except ValueError:
+                    continue
+            group = (target.slug, pk[0].name, self._picker_projection(editor))
+            groups.setdefault(group, []).append((target, relation.name, value))
+        selected = {}
+        for (_, remote, projection), group in groups.items():
+            rows = await lookup_rows(
+                self._read, group[0][0], remote, projection, (value for _, _, value in group)
+            )
+            for _, name, value in group:
+                row = rows.get(str(value))
+                selected[name] = [row] if row is not None else []
+        return selected
+
     async def _relation_editors(self, request, resource, record, *, creating, allow_edit=True):
         editors = await self._available_relations(
             request, resource, creating=creating, allow_edit=allow_edit
         )
+        direct = {} if creating else await self._direct_selections(resource, record, editors)
+        first_pages = {}
+        token = None if creating else resource.schema.record_key(record)
         for editor in editors:
             relation, target, editable = editor["relation"], editor["target"], editor["editable"]
-            linked = (
-                None
-                if creating
-                else await self._read(
+            projection = self._picker_projection(editor)
+            selected = direct.get(relation.name, [])
+            truncated = False
+            if not creating and relation.name not in direct:
+                linked = await self._read(
                     resource.adapter.related,
                     resource.model,
                     relation.name,
-                    resource.schema.parse_key(resource.schema.record_key(record)),
-                    Query(limit=1001, columns=self._picker_projection(editor)),
+                    resource.schema.parse_key(token),
+                    Query(limit=1001, columns=projection),
                 )
-            )
-            selected = [] if linked is None else linked.records[:1000]
-            truncated = linked is not None and linked.total > 1000
+                selected = linked.records[:1000]
+                truncated = linked.total > 1000
             editable = editable and not truncated
-            candidates = (
-                await self._read(
-                    target.adapter.list,
-                    target.model,
-                    Query(limit=25, columns=self._picker_projection(editor)),
-                )
-                if editable
-                else None
-            )
+            candidates = None
+            if editable:
+                reader = lookup_reader(target.adapter)
+                group = (target.slug, projection)
+                if reader:
+                    candidates = first_pages.get(group)
+                if candidates is None:
+                    candidates = await self._read(
+                        reader or target.adapter.list,
+                        target.model,
+                        Query(limit=25, columns=projection),
+                    )
+                    if reader:
+                        first_pages[group] = candidates
             records = {target.schema.record_key(item): item for item in selected}
+            selected_keys = list(records)
             if candidates is not None:
                 records.update(
                     {target.schema.record_key(item): item for item in candidates.records}
@@ -167,7 +222,7 @@ class RelationViews:
             editor.update(
                 {
                     "editable": editable,
-                    "selected": [target.schema.record_key(item) for item in selected],
+                    "selected": selected_keys,
                     "choices": [
                         (key, self._related_label(editor, item)) for key, item in records.items()
                     ],
@@ -180,9 +235,7 @@ class RelationViews:
                     )
                     + "?"
                     + str(
-                        request.query_params.__class__(
-                            {"record": resource.schema.record_key(record)} if not creating else {}
-                        )
+                        request.query_params.__class__({"record": token} if not creating else {})
                     ),
                 }
             )
@@ -296,7 +349,7 @@ class RelationViews:
         fields = target.schema.primary_keys
         # Only the concrete adapter can opt in. A subclass, proxy or replacement
         # reader may enforce extra record permissions in get() that list() lacks.
-        readers = type(adapter).__dict__.get("_batch_label_reads")
+        readers = type(adapter).__dict__.get("_native_reads")
         if (
             len(tokens) == 1
             or len(fields) != 1
@@ -330,7 +383,7 @@ class RelationViews:
         for start in range(0, len(values), 500):
             batch = values[start : start + 500]
             result = await self._read(
-                target.adapter.list,
+                lookup_reader(adapter) or target.adapter.list,
                 target.model,
                 Query(
                     filters=(Filter(key_name, "in", tuple(batch)),),

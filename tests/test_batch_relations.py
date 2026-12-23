@@ -116,7 +116,8 @@ async def test_export_uses_one_join_per_relation_instead_of_per_record_queries(
             )
             assert response.status_code == 200
             assert "Child 20" in response.text
-            assert len(statements) == 3  # source count, source rows, one bounded join
+            assert len(statements) == 2  # A short source page and one bounded join.
+            assert all("count(" not in sql.lower() for sql in statements)
             from quite_admin import exports
 
             monkeypatch.setattr(exports, "MAX_LINKS", 1)

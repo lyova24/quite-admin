@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..pagination import WindowAdapter
+from ..pagination import WindowAdapter, slice_reader
 from ..schema import LEGACY_FILTER_OPERATORS, Query, RecordPage
 from .base import Adapter
 
@@ -26,6 +26,20 @@ class DelegatingAdapter:
             and not hasattr(self, "list_window")
         ):
             self.list_window = self._list_window
+
+        if (
+            slice_reader(delegate) is not None
+            and getattr(self.list, "__func__", None) is DelegatingAdapter.list
+            and not hasattr(self, "list_slice")
+        ):
+            self.list_slice = self._list_slice
+
+    async def _list_slice(self, model, query):
+        read = slice_reader(self.delegate)
+        if read is None or getattr(self.list, "__func__", None) is not DelegatingAdapter.list:
+            raise ValueError("Implement list_slice explicitly when overriding list.")
+        query.validate(self.describe(model))
+        return await read(model, query)
 
     async def _list_window(self, model, query, *, after=None, before=None):
         if getattr(self.list, "__func__", None) is not DelegatingAdapter.list:

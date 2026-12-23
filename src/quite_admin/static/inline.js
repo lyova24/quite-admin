@@ -62,7 +62,8 @@
     let html;
     if(renderListing)html=renderListing();
     else{
-      const response=await request(location.href,{mode:'same-origin',cache:'no-store'});
+      const headers = list.hasAttribute('data-partial-navigation') ? {'X-Quite-Admin-List':'1'} : {};
+      const response=await request(location.href,{mode:'same-origin',cache:'no-store',headers});
       if(!response.ok)throw new Error(messages.refresh);
       if(response.redirected){
         // An edit can empty the last page. Follow the server's canonical
@@ -98,7 +99,7 @@
   async function applySaved(button,result){
     if(!list.isConnected)return;
     let stale=result.refresh_required;
-    if(list.querySelector('.active-filters, .list-query-form [name=sort], th[aria-sort]')){
+    if(list.querySelector('.active-filters, .list-query-form [name=sort], th[aria-sort], .deferred-value, [data-deferred-url][aria-busy]')){
       try{return await refreshRows(button);}
       catch{
         // We cannot confirm that this record still belongs to the result.
@@ -122,6 +123,7 @@
     const value=button===nil?(group.dataset.value==='null'?'false':''):(group.dataset.value==='true'?'false':'true');
     const focused=document.activeElement===button;
     let target=button;
+    list.setAttribute('data-saving','');
     busy=true;toggle.disabled=true;if(nil)nil.disabled=true;status.hidden=true;
     try{
       const state=await readField(group.dataset.toggleEndpoint);
@@ -134,6 +136,7 @@
       target=await applySaved(button,result);
     }catch(e){status.textContent=e.message||messages.error;status.hidden=false;}
     finally{
+      list.removeAttribute('data-saving');
       busy=false;toggle.disabled=false;if(nil)nil.disabled=false;
       if(focused&&document.activeElement===document.body)target?.focus();
     }
@@ -175,5 +178,7 @@
   return () => {controller?.abort();cleanup?.();if(dialog.open)dialog.close();};
   }
   window.quiteAdminEnhanceInline = enhance;
-  enhance();
+  const cleanup = enhance();
+  const list = document.querySelector('[data-partial-navigation]');
+  if (list) list.cleanupInline = cleanup;
 })();

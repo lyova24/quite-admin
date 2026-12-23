@@ -5,6 +5,7 @@ import secrets
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from functools import cached_property
 from pathlib import Path
 from time import monotonic
 from types import MappingProxyType
@@ -46,7 +47,7 @@ from .errors import AdminError, NotFound
 from .i18n import Language, Translator
 from .logging import EventLogger, LoggerProtocol
 from .operations import OperationHooks
-from .schema import ModelSchema
+from .schema import Field, ModelSchema
 from .storage import TABLE_PREFIX, AdminStore, StorageError, create_store
 from .theme import Theme
 
@@ -62,6 +63,33 @@ class Page:
     template: str
     context: PageContext | None = None
     permission: Permission | None = None
+
+
+@dataclass(repr=False)
+class _DisplayRow:
+    """Share formatted values only within one rendered row."""
+
+    record: Mapping[str, Any]
+    label_fields: tuple[Field, ...]
+    label_keys: tuple[Field, ...]
+    fallback: str
+    _formatted: dict[str, str] = field(default_factory=dict, init=False)
+
+    def format(self, item: Field) -> str:
+        if item.name not in self._formatted:
+            self._formatted[item.name] = item.format(self.record[item.name])
+        return self._formatted[item.name]
+
+    @cached_property
+    def label(self) -> str:
+        for item in self.label_fields:
+            if self.record.get(item.name) is not None:
+                return self.format(item)[:200]
+        # Primary-key fallback uses the original schema's formatters.
+        return (
+            " · ".join(item.format(self.record.get(item.name)) for item in self.label_keys)[:200]
+            or self.fallback
+        )
 
 
 @dataclass(frozen=True)
@@ -96,22 +124,22 @@ class Resource:
 
     def record_label(self, record: Mapping[str, Any]) -> str:
         visible = {item.name: item for item in self.options.visible_fields(self.schema)}
-        for item in self._label_fields(visible):
-            if record.get(item.name) is not None:
-                return item.format(record[item.name])[:200]
-        return (
-            " · ".join(
-                field.format(record.get(field.name))
-                for field in self.schema.primary_keys
-                if field.name in visible
-            )[:200]
-            or self.label
-        )
+        return self._row_formatter(visible)(record).label
 
-    def _projection(self, names=(), *, labels=True):
+    def _row_formatter(self, visible, *, deferred=()):
+        if deferred:
+            excluded = set(deferred)
+            visible = {name: item for name, item in visible.items() if name not in excluded}
+        labels = tuple(self._label_fields(visible))
+        keys = tuple(item for item in self.schema.primary_keys if item.name in visible)
+        return lambda record: _DisplayRow(record, labels, keys, self.label)
+
+    def _projection(self, names=(), *, labels=True, deferred=()):
         selected = set(names) | {item.name for item in self.schema.primary_keys}
         if labels:
             visible = {item.name: item for item in self.options.visible_fields(self.schema)}
+            for name in deferred:
+                visible.pop(name, None)
             # Include nullable fallbacks until one label is guaranteed to exist.
             for item in self._label_fields(visible):
                 selected.add(item.name)
@@ -254,6 +282,7 @@ class Admin(
                 self._inline_edit,
                 methods=["GET", "POST"],
             ),
+            Route("/models/{slug}/{key}/field/{field:path}", self._deferred_value),
             Route("/models/{slug}/{key}/edit", self._edit, methods=["GET", "POST"]),
             Route("/models/{slug}/{key}/delete", self._delete, methods=["GET", "POST"]),
             Route("/models/{slug}/{key}/actions/{action}", self._record_action, methods=["POST"]),

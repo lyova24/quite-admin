@@ -33,7 +33,8 @@ assert Path(quite_admin.__file__).is_relative_to(Path(sys.prefix))
 root = resources.files("quite_admin")
 for name in ("py.typed", "templates/quite_admin/list.html", "templates/quite_admin/_icons.html",
              "static/admin.css", "static/logo.svg", "static/filters.js",
-             "static/forms.js", "static/inline.js"):
+             "static/forms.js", "static/inline.js", "static/list-navigation.js",
+             "templates/quite_admin/_list_fragment.html"):
     assert root.joinpath(name).is_file(), name
 engine = create_engine("sqlite:///smoke.db")
 schema = MetaData()
@@ -57,7 +58,7 @@ async def check():
             page = await client.get("/admin/models/items/", params={"f.name.icontains":"packaged"})
             assert page.status_code == 200 and "Packaged record" in page.text
             assert "unsafe-inline" not in page.headers["content-security-policy"]
-            for asset in ("admin.css", "logo.svg", "filters.js", "forms.js"):
+            for asset in ("admin.css", "logo.svg", "filters.js", "forms.js", "list-navigation.js"):
                 assert (await client.get("/admin/assets/" + asset)).status_code == 200
             result = await client.get(
                 "/admin/models/items/", params={"export":"csv", "columns":"name"}

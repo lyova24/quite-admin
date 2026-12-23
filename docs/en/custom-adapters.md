@@ -132,6 +132,16 @@ tenant filtering), it must implement `list_window()` explicitly with the same re
 policy; automatic forwarding would bypass it. Relationship and checked writes still
 require explicit implementations and are never forwarded by this convenience.
 
+For [numbered pages without a total](configuration.md#large-collections-and-query-deadlines),
+implement the optional async method `list_slice(model, query)` on your concrete adapter.
+Apply the same access policy, filters, projection, stable ordering and offset as `list`.
+Read up to `query.limit + 1` rows and return
+`RecordWindow(rows[:query.limit], len(rows) > query.limit, query.offset > 0)` from
+`quite_admin.pagination`. Cursor keys stay empty. `DelegatingAdapter` forwards this
+capability when its reader supports it and its own `list` is unchanged. If you override
+`list`, implement `list_slice` explicitly. Without this method, `show_total=False` on
+offset pages returns HTTP 400. The default `list` contract still requires an exact total.
+
 ## Compatibility contract
 
 `ADAPTER_API_VERSION` is `1`. Structural adapters need no version attribute or base class.

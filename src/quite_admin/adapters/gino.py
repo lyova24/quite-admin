@@ -13,7 +13,12 @@ from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
 from quite_admin.concurrency import CheckedWrites, check_record
 from quite_admin.errors import Conflict, NotFound, ValidationError
-from quite_admin.pagination import finish_window, validate_window
+from quite_admin.pagination import (
+    finish_slice,
+    finish_window,
+    known_total,
+    validate_window,
+)
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
 from ._gino_relations import GinoRelations
@@ -135,7 +140,15 @@ class GinoAdapter(CheckedWrites, GinoRelations):
         return and_(*(getattr(model, name) == value for name, value in key.items()))
 
     async def _page(
-        self, model: type, query: Query, *, condition=None, after=None, before=None, window=False
+        self,
+        model: type,
+        query: Query,
+        *,
+        condition=None,
+        after=None,
+        before=None,
+        window=False,
+        simple=False,
     ) -> RecordPage:
         schema = validate_query(self, model, query)
         if window:
@@ -171,11 +184,6 @@ class GinoAdapter(CheckedWrites, GinoRelations):
             statement = statement.where(expression)
         # One operation-scoped connection; reads never open/commit a transaction.
         async with self.db.acquire(reuse=False, reusable=False) as connection:
-            total = (
-                None
-                if window
-                else await connection.scalar(select([func.count()]).select_from(statement.alias()))
-            )
             rows = await connection.all(
                 sorted_page(
                     projection,
@@ -187,19 +195,29 @@ class GinoAdapter(CheckedWrites, GinoRelations):
                     after=after,
                     before=before,
                     window=window,
+                    simple=simple,
                     legacy=True,
                 )
             )
+            if not window and not simple:
+                total = known_total(query, rows)
+                if total is None:
+                    total = await connection.scalar(
+                        select([func.count()]).select_from(statement.alias())
+                    )
         records = (
             [dict(row) for row in rows]
             if query.columns
             else [self._record(model, row, schema=schema) for row in rows]
         )
-        return (
-            finish_window(schema, query, records, after, before)
-            if window
-            else RecordPage(records, total or 0)
-        )
+        if window:
+            return finish_window(schema, query, records, after, before)
+        if simple:
+            return finish_slice(query, records)
+        return RecordPage(records, total or 0)
+
+    async def list_slice(self, model, query):
+        return await self._page(model, query, simple=True)
 
     async def list_window(self, model, query, *, after=None, before=None):
         return await self._page(model, query, after=after, before=before, window=True)
@@ -214,7 +232,8 @@ class GinoAdapter(CheckedWrites, GinoRelations):
         return self._record(model, item) if item is not None else None
 
     # These exact readers share the same record visibility for picker label lookups.
-    _batch_label_reads = (get, list)
+    _native_reads = (get, list, list_slice, GinoRelations.related)
+    _physical_foreign_keys = True
 
     @asynccontextmanager
     async def _transaction(self):

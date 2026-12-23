@@ -18,12 +18,22 @@ def sorted_page(
     after,
     before,
     window,
+    simple=False,
     legacy=False,
 ):
     """Sort a narrow projection, then fetch the requested columns in the same statement."""
 
     def limited(selection):
-        return paginate(selection, query, schema, column, after=after, before=before, window=window)
+        return paginate(
+            selection,
+            query,
+            schema,
+            column,
+            after=after,
+            before=before,
+            window=window,
+            simple=simple,
+        )
 
     if not query.order_by or not isinstance(table, Table):
         return limited(statement)

@@ -76,7 +76,9 @@ def ordering(query, schema, column):
             yield column(field.name).asc()
 
 
-def paginate(statement, query, schema, column, *, after=None, before=None, window=False):
+def paginate(
+    statement, query, schema, column, *, after=None, before=None, window=False, simple=False
+):
     """Apply the same stable ordering to SQLAlchemy, GINO and Peewee reads."""
     if window:
         condition = window_condition(
@@ -90,7 +92,7 @@ def paginate(statement, query, schema, column, *, after=None, before=None, windo
     statement = statement.order_by(*expressions)
     if not window:
         statement = statement.offset(query.offset)
-    return statement.limit(query.limit + int(window))
+    return statement.limit(query.limit + int(window or simple))
 
 
 def tortoise_filters(statement, query):

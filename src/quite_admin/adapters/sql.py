@@ -28,7 +28,9 @@ from quite_admin.concurrency import CheckedWrites, check_record, guarded
 from quite_admin.errors import Conflict, NotFound, ValidationError
 from quite_admin.pagination import (
     WindowReads,
+    finish_slice,
     finish_window,
+    known_total,
     validate_window,
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
@@ -208,7 +210,7 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
     async def list(self, model: Table, query: Query) -> RecordPage:
         return await self._list(model, query)
 
-    async def _list(self, model, query, *, after=None, before=None, window=False):
+    async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
         schema = validate_query(self, model, query)
         if window:
             validate_window(schema, query, after, before)
@@ -232,11 +234,7 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
             )
             if search is not None:
                 statement = statement.where(search)
-            total = (
-                None
-                if window
-                else connection.scalar(select(func.count()).select_from(statement.subquery()))
-            )
+            unpaged = statement
             statement = sorted_page(
                 projection,
                 statement,
@@ -247,14 +245,18 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
                 after=after,
                 before=before,
                 window=window,
+                simple=simple,
             )
             rows = connection.execute(statement).mappings()
             records = [query.project(row) for row in rows]
-            return (
-                finish_window(schema, query, records, after, before)
-                if window
-                else RecordPage(records, total or 0)
-            )
+            if window:
+                return finish_window(schema, query, records, after, before)
+            if simple:
+                return finish_slice(query, records)
+            total = known_total(query, records)
+            if total is None:
+                total = connection.scalar(select(func.count()).select_from(unpaged.subquery()))
+            return RecordPage(records, total or 0)
 
         return await self._run(operation)
 
@@ -270,7 +272,8 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
         return await self._run(operation)
 
     # These exact readers share the same record visibility for picker label lookups.
-    _batch_label_reads = (get, list)
+    _native_reads = (get, list, WindowReads.list_slice, SQLRelations.related)
+    _physical_foreign_keys = True
 
     async def create(self, model: Table, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)

@@ -116,8 +116,34 @@ def finish_window(schema, query, records, after, before):
     )
 
 
+def finish_slice(query, records):
+    return RecordWindow(records[: query.limit], len(records) > query.limit, query.offset > 0)
+
+
+def known_total(query, records):
+    """A short page proves the exact end, except past the last offset."""
+    if len(records) < query.limit and (records or query.offset == 0):
+        return query.offset + len(records)
+    return None
+
+
 class WindowReads:
     supports_window_sorting = True
 
+    async def list_slice(self, model, query):
+        return await self._list(model, query, simple=True)
+
     async def list_window(self, model, query, *, after=None, before=None):
         return await self._list(model, query, after=after, before=before, window=True)
+
+
+def slice_reader(adapter):
+    """Require explicit support when a wrapper changes row visibility."""
+    cls = type(adapter)
+    native = cls.__dict__.get("_native_reads")
+    if native is not None:
+        if getattr(adapter.list, "__func__", None) is native[1]:
+            return adapter.list_slice
+    elif "list_slice" in cls.__dict__ or "list_slice" in getattr(adapter, "__dict__", {}):
+        return adapter.list_slice
+    return None

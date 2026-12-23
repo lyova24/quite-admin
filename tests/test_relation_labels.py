@@ -356,7 +356,7 @@ async def test_form_restores_selected_labels_in_projected_batches(
             row["name"] for row in reversed(rows[25:])
         ]
         # First page plus one indexed lookup, with no full-record get calls.
-        assert [read[0] for read in reads] == [adapter.list, adapter.list]
+        assert [read[0] for read in reads] == [adapter.list_slice, adapter.list_slice]
         query = reads[-1][1]
         assert set(query.columns) == {"id", "name"}
         assert query.limit == len(selected) - 1
@@ -377,7 +377,7 @@ async def test_form_restores_selected_labels_in_projected_batches(
         assert restored["selected"] == set(long_selection)
         assert restored["options"]["invalid"] == "Unavailable record"
         assert restored["options"][keys[-1]] == rows[-1]["name"]
-        assert [read[0] for read in reads] == [adapter.list] * 3
+        assert [read[0] for read in reads] == [adapter.list_slice] * 3
         assert [read[1].limit for read in reads[1:]] == [500, 1]
 
 

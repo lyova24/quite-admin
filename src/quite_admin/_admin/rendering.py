@@ -89,7 +89,9 @@ class Rendering:
         pages = []
         # Discovery may itself have timed out. Rendering the timeout page must
         # not repeat that read or invoke navigation callbacks against the same DB.
-        load_navigation = identity is not None and status != 504
+        load_navigation = (
+            identity is not None and status != 504 and not context.get("list_fragment")
+        )
         if load_navigation:
             available = await self._request_resources(request)
             resources = [

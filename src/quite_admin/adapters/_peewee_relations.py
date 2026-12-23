@@ -9,7 +9,7 @@ from quite_admin.schema import RecordPage
 
 from ._queries import ordering as order_expressions
 from ._queries import predicates, search_predicate
-from ._relations import validate_selections
+from ._relations import relation_changes, selection_batches, validate_selections
 
 
 class PeeweeRelations:
@@ -210,6 +210,8 @@ class PeeweeRelations:
         return await self._run(model, operation)
 
     async def save_relations(self, model, values, selections, *, key=None):
+        from .peewee import PeeweeAdapter
+
         self.describe(model).validate_values(values, creating=key is None)
         if key is not None:
             self.describe(model).validate_key(key)
@@ -242,8 +244,25 @@ class PeeweeRelations:
                     raise Conflict("This relationship is read only.")
                 if relation.kind in {"one_to_one", "many_to_one"} and len(keys) > 1:
                     raise Conflict("Choose a single related record.")
+                target = relation.target
+                native = (
+                    getattr(self._where, "__func__", None) is PeeweeAdapter._where
+                    and getattr(target.get_or_none, "__func__", None)
+                    is pw.Model.get_or_none.__func__
+                    and getattr(target.get, "__func__", None) is pw.Model.get.__func__
+                )
+                pk, batches = selection_batches(self.describe(target), keys, enabled=native)
+                indexed = {}
+                for batch in batches:
+                    column = getattr(target, pk)
+                    query = target.select().where(column.in_(batch)).order_by(column)
+                    if not isinstance(target._meta.database, pw.SqliteDatabase):
+                        query = query.for_update()
+                    indexed.update((row.__data__[pk], row) for row in query)
                 targets = [
-                    relation.target.get_or_none(self._where(relation.target, target_key))
+                    indexed[target_key[pk]]
+                    if pk is not None and target_key[pk] in indexed
+                    else target.get_or_none(self._where(target, target_key))
                     for target_key in keys
                 ]
                 if any(target is None for target in targets):
@@ -260,21 +279,20 @@ class PeeweeRelations:
                 if direction == "forward":
                     continue
                 previous = list(self._related_query(parent, name))
-                removed = [item for item in previous if item not in targets]
+                removed, added = relation_changes(previous, targets, lambda item: item.get_id())
                 if removed and not available[name].can_detach:
                     raise Conflict("This relationship cannot be detached.")
                 if direction == "many":
                     manager = getattr(parent, name)
                     if removed:
                         manager.remove(removed)
-                    added = [item for item in targets if item not in previous]
                     if added:
                         manager.add(added)
                 else:
                     for item in removed:
                         setattr(item, field.name, None)
                         item.save(only=[field])
-                    for item in targets:
+                    for item in added:
                         setattr(item, field.name, parent)
                         item.save(only=[field])
             return self._record(model, parent)

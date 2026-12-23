@@ -18,6 +18,7 @@ BUILTIN_SCRIPTS = {
     "table-navigation.js": (),
     "dashboard.js": (),
     "listing.js": (),
+    "list-navigation.js": ("listing.js",),
     "inline.js": (),
     "history.js": ("datetime.js",),
     "values.js": (),

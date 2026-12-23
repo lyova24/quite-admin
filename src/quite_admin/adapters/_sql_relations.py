@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from operator import itemgetter
 from typing import Any
 
 from sqlalchemy import String, and_, false, func, insert, or_, select, update
@@ -12,7 +13,7 @@ from quite_admin.schema import Query, RecordPage
 from ._batch import batch_fields, finish_batch, prepare_batch
 from ._queries import ordering as order_expressions
 from ._queries import predicates
-from ._relations import validate_selections
+from ._relations import relation_changes, selection_batches, validate_selections
 from ._sql_batch import batch_statement
 from ._sql_metadata import SQLRelationMetadata, junction_changes
 
@@ -128,6 +129,8 @@ class SQLRelations(SQLRelationMetadata):
         return await self._run(operation)
 
     async def save_relations(self, model, values, selections, *, key=None):
+        from .sql import SQLAdapter
+
         self.describe(model).validate_values(values, creating=key is None)
         if key is not None:
             self.describe(model).validate_key(key)
@@ -167,8 +170,19 @@ class SQLRelations(SQLRelationMetadata):
                 if link.relation.kind in {"one_to_one", "many_to_one"} and len(keys) > 1:
                     raise Conflict("Choose a single related record.")
                 target = link.relation.target
+                pk, batches = selection_batches(
+                    self.describe(target), keys, enabled=self._where is SQLAdapter._where
+                )
+                indexed = {}
+                for batch in batches:
+                    column = target.c[pk]
+                    statement = select(target).where(column.in_(batch)).order_by(column)
+                    locked = connection.execute(statement.with_for_update()).mappings()
+                    indexed.update((row[pk], row) for row in locked)
                 rows = [
-                    connection.execute(
+                    indexed[target_key[pk]]
+                    if pk is not None and target_key[pk] in indexed
+                    else connection.execute(
                         select(target).where(self._where(target, target_key)).with_for_update()
                     )
                     .mappings()
@@ -228,8 +242,7 @@ class SQLRelations(SQLRelationMetadata):
                     continue
                 target = link.relation.target
                 keys = tuple(c.name for c in target.primary_key.columns)
-                selected = {tuple(row[k] for k in keys) for row in rows}
-                removed = [row for row in previous if tuple(row[k] for k in keys) not in selected]
+                removed, added = relation_changes(previous, rows, itemgetter(*keys))
                 if removed and not link.relation.can_detach:
                     raise Conflict("This relationship cannot be detached.")
                 for row in removed:
@@ -238,7 +251,7 @@ class SQLRelations(SQLRelationMetadata):
                         .where(self._where(target, {k: row[k] for k in keys}))
                         .values(**dict.fromkeys(link.remote))
                     )
-                for row in rows:
+                for row in added:
                     connection.execute(
                         update(target)
                         .where(self._where(target, {k: row[k] for k in keys}))

@@ -7,7 +7,10 @@ test.beforeEach(async ({page}) => {
   await page.goto('/defaults/');
   await page.locator('[name=username]').fill('admin');
   await page.locator('[name=password]').fill('browser-test-password');
-  await page.getByRole('button', {name:'Sign in', exact:true}).click();
+  await Promise.all([
+    page.waitForURL(url => url.pathname === '/defaults/'),
+    page.getByRole('button', {name:'Sign in', exact:true}).click(),
+  ]);
   await page.goto('/defaults/models/defaults/new');
 });
 

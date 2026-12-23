@@ -89,7 +89,11 @@ constructor validation. Equality and `dataclasses.replace()` are supported.
 
 In cursor mode, `result` is `RecordWindow`, with `records` and no exact `total`.
 Use `cursor_mode`, `cursor_previous_url` and `cursor_next_url` for navigation.
-Default offset lists provide `RecordPage`. Templates must support the configured mode.
+Default offset lists provide `RecordPage`. With `show_total=False`, offset lists
+provide `RecordWindow` with `has_next` and `has_previous` for numbered links.
+Deferred fields are absent from list records. The built-in partial response omits
+navigation content. Check [the selected list options](configuration.md#large-collections-and-query-deadlines)
+when overriding the template.
 
 ## Change and deprecation rules
 

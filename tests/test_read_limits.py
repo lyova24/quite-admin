@@ -9,7 +9,7 @@ from litestar import Litestar
 from quite_admin import Admin, DelegatingAdapter, ModelOptions, Query, RecordAction
 from quite_admin._reads import ReadLimits
 from quite_admin.errors import QueryTimeout
-from quite_admin.pagination import WindowAdapter
+from quite_admin.pagination import WindowAdapter, slice_reader
 
 from .helpers import csrf, login
 from .test_relations import related_backend  # noqa: F401
@@ -240,6 +240,7 @@ async def test_delegating_adapter_keeps_native_windows_without_bypassing_read_po
     wrapped = DelegatingAdapter(native)
     assert isinstance(wrapped, WindowAdapter)
     query = Query(limit=1, columns=("id", "name"))
+    assert (await slice_reader(wrapped)(model, query)).has_next
     first = await wrapped.list_window(model, query)
     second = await wrapped.list_window(model, query, after=first.next_key)
     assert first.records != second.records
@@ -254,7 +255,10 @@ async def test_delegating_adapter_keeps_native_windows_without_bypassing_read_po
             return await super().list(model, query)
 
     assert not isinstance(ReadPolicy(native), WindowAdapter)
+    assert slice_reader(ReadPolicy(native)) is None
     wrapped.list = ReadPolicy(native).list
+    with pytest.raises(ValueError, match="list_slice explicitly"):
+        await wrapped.list_slice(model, query)
     with pytest.raises(ValueError, match="list_window explicitly"):
         await wrapped.list_window(model, query)
 
