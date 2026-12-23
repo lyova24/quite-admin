@@ -33,8 +33,9 @@ from quite_admin.pagination import (
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
-from ._queries import paginate, predicates, search_predicate, validate_query
+from ._queries import predicates, search_predicate, validate_query
 from ._sql_metadata import related_predicates
+from ._sql_pagination import sorted_page
 from ._sql_relations import SQLRelations
 from ._sql_timeout import read_timeout, validate_timeout
 from ._sql_types import integer_bounds
@@ -218,6 +219,7 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
                 if query.columns
                 else select(model)
             )
+            projection = statement
             statement = statement.where(
                 *predicates(
                     query, model.c.__getitem__, text_column=lambda name: model.c[name].cast(String)
@@ -235,8 +237,10 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
                 if window
                 else connection.scalar(select(func.count()).select_from(statement.subquery()))
             )
-            statement = paginate(
+            statement = sorted_page(
+                projection,
                 statement,
+                model,
                 query,
                 schema,
                 model.c.__getitem__,

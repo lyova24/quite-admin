@@ -464,3 +464,105 @@ async def test_delete_sole_row_on_last_page_preserves_the_filtered_list(
         assert dict(result.url.params) == params
         assert all(name in result.text for name in expected)
         assert "Row 0" not in result.text and "Row 5" not in result.text
+
+
+@pytest.mark.parametrize("reflection", [False, True])
+@pytest.mark.parametrize("descending", [False, True])
+async def test_sorted_page_fetches_only_matching_composite_keys_before_loading_text(
+    tmp_path, reflection, descending
+):
+    from sqlalchemy import Text
+    from sqlalchemy.orm import DeclarativeBase, mapped_column, sessionmaker
+
+    from quite_admin import Filter
+    from quite_admin.adapters.sql import SQLAdapter
+    from quite_admin.adapters.sqlalchemy import SQLAlchemyAdapter
+
+    class Base(DeclarativeBase):
+        pass
+
+    class Entry(Base):
+        __tablename__ = "events"
+        tenant = mapped_column(Integer, primary_key=True)
+        number = mapped_column("event_no", Integer, primary_key=True)
+        rank = mapped_column("priority", Integer, nullable=True)
+        message = mapped_column(Text, nullable=False)
+        active = mapped_column(Boolean, nullable=False)
+        hidden = mapped_column(String)
+
+    engine = create_engine(f"sqlite:///{tmp_path}/sorted.db")
+    Base.metadata.create_all(engine)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                Entry.__table__.insert(),
+                [
+                    {
+                        "tenant": tenant,
+                        "event_no": key,
+                        "priority": priority,
+                        "message": f"Item {tenant}-{key}" if key != 5 else "Other",
+                        "active": key != 4,
+                    }
+                    for tenant in (1, 2)
+                    for key, priority in enumerate([2, 1, None, 1, 0, 3])
+                ],
+            )
+        if reflection:
+            adapter = SQLAdapter(engine)
+            (model,) = await adapter.discover()
+            number, rank = "event_no", "priority"
+        else:
+            adapter = SQLAlchemyAdapter(sessionmaker(engine), base=Base)
+            model, number, rank = Entry, "number", "rank"
+        queries = []
+
+        def capture(conn, cursor, statement, params, context, many):
+            queries.append(" ".join(statement.split()))
+
+        event.listen(engine, "before_cursor_execute", capture)
+        q = Query(
+            limit=3,
+            columns=("message", "tenant", number, rank),
+            filters=(Filter("active", "eq", True),),
+            search="Item",
+            search_fields=("message",),
+            order_by=rank,
+            descending=descending,
+        )
+        expected = [
+            f"Item {tenant}-{key}"
+            for keys in ([(0,), (1, 3), (2,)] if descending else [(1, 3), (0,), (2,)])
+            for tenant in (1, 2)
+            for key in keys
+        ]
+        first = await adapter.list_window(model, q)
+        second = await adapter.list_window(model, q, after=first.next_key)
+        last = await adapter.list_window(model, q, after=second.next_key)
+        previous = await adapter.list_window(model, q, before=last.previous_key)
+        assert [row["message"] for row in first.records + second.records + last.records] == expected
+        assert previous.records == second.records
+        assert len(queries) == 4
+        for sql in queries:
+            assert "count(" not in sql.lower() and "hidden" not in sql
+            outer, nested = sql.split(" JOIN (SELECT ")
+            key_columns = nested.split(" FROM ")[0]
+            assert "events.message" in outer and "events.message" not in key_columns
+            assert all(f"events.{key}" in key_columns for key in ("tenant", "event_no", "priority"))
+            assert " LIMIT " in nested and nested.count("ORDER BY") == 2
+
+        # Numbered pages may omit both the key and sort column from the projection.
+        queries.clear()
+        offset = await adapter.list(model, replace(q, offset=3, columns=("message",)))
+        assert offset.total == 8
+        # SQLite's ordinary ascending order places NULLs before the other rows.
+        numbered = expected if descending else expected[-2:] + expected[:-2]
+        assert offset.records == [{"message": value} for value in numbered[3:6]]
+        assert len(queries) == 2 and "count(" in queries[0].lower()
+        assert " JOIN (SELECT " in queries[1]
+        queries.clear()
+        await adapter.list_window(model, replace(q, columns=("tenant", number, rank)))
+        await adapter.list_window(model, replace(q, order_by="tenant"))
+        assert all(" JOIN " not in sql for sql in queries)
+    finally:
+        engine.dispose()

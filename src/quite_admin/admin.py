@@ -571,7 +571,12 @@ class Admin(
         status = getattr(exc, "status_code", 500)
         message = exc.detail if isinstance(exc, HTTPException) else str(exc)
         return await self._render(
-            request, "quite_admin/error.html", status=status, error=message, status_code=status
+            request,
+            "quite_admin/error.html",
+            status=status,
+            error=message,
+            status_code=status,
+            unsorted_url=getattr(request.state, "quite_admin_unsorted_url", None),
         )
 
     async def _login(self, request: Request) -> Response:

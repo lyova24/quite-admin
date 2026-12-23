@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.3 — 2026-12-24
+
+- Reduce sort work on wide lists in GINO, SQL reflection and SQLAlchemy/SQLModel. Select page keys and the sort column first, then load the requested fields for those keys in the same SQL statement. Keep filters, global ordering, primary-key ties and cursor direction intact.
+- Resolve a related row once per statement for direct integer and UUID foreign-key filters in GINO and SQL reflection. This allows parallel scans on PostgreSQL while preserving the target access check.
+- Give the database an explicit range for forward and backward cursors on non-null dates, times and numbers. This lets a suitable index skip earlier values on deep pages.
+- When a sorted list times out, offer to reopen the first page with the same search, filters and page size in the default order. Keep the 504 status and the configured read deadline.
+
 ## 0.9.2 — 2026-12-23
 
 - Discover tables once per HTTP request. Keep permission checks independent and refresh metadata on the next request.

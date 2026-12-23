@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from sqlalchemy import Column, Table, and_, exists
+from sqlalchemy import Column, Integer, Table, and_, exists
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.exc import NoReferencedTableError
 
 from quite_admin.errors import Conflict
@@ -186,12 +187,31 @@ def junction_changes(link, parent, previous, selected):
 
 
 def related_predicates(model, query, links):
-    """Correlated EXISTS: no duplicate rows, including composite/self foreign keys."""
+    """Match related records without duplicating source rows."""
     for item in query.related:
         link = links[item.relation]
         target = link.relation.target.alias()
         conditions = [target.c[name] == value for name, value in item.key.items()]
         statement = target.select()
+        # Keep the original column-to-column comparison for collated text keys.
+        if (
+            link.through is None
+            and not link.reverse
+            and len(link.local) == 1
+            and isinstance(model.c[link.local[0]].type, (Integer, PGUUID))
+            and isinstance(target.c[link.remote[0]].type, (Integer, PGUUID))
+        ):
+            # The validated target PK identifies at most one row. An independent
+            # lookup lets PostgreSQL scan/sort the source in parallel. Keep the
+            # target read: missing or inaccessible rows must never match.
+            remote = target.c[link.remote[0]]
+            lookup = statement.where(and_(*conditions)).correlate(None)
+            if hasattr(lookup, "scalar_subquery"):
+                value = lookup.with_only_columns(remote).scalar_subquery()
+            else:  # GINO / SQLAlchemy 1.3
+                value = lookup.with_only_columns([remote]).as_scalar()
+            yield model.c[link.local[0]] == value
+            continue
         if link.through is not None:
             through = link.through.alias()
             statement = statement.select_from(

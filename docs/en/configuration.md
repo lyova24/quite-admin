@@ -335,6 +335,39 @@ both directions. With no chosen column, the primary key determines the order.
 JSON, binary and unsupported types have no cursor sort control. The default
 `pagination="offset"` retains exact totals and page numbers.
 
+For example, to list recent orders with a date column and a wide description, configure the table and
+click **Created at** twice for descending order.
+
+```python
+from quite_admin import ModelOptions
+
+admin.configure("orders", options=ModelOptions(
+    pagination="cursor",
+    list_fields=("id", "created_at", "description"),
+))
+```
+
+For ordinary table projections, GINO, SQL reflection and SQLAlchemy/SQLModel can select
+the sort column and complete primary key first, then load the other displayed fields for
+that page in the same SQL statement. Filters apply before the page limit. Sorting covers
+all matching records. For a page size of 25, a cursor query includes at most 26 rows
+to detect another page.
+
+For a direct integer or UUID foreign-key filter, GINO and SQL reflection can check
+the selected target in a separate subquery within the same statement. This allows
+PostgreSQL to use a parallel scan when appropriate. A missing target matches no rows.
+
+A page limit bounds the result size. Without a suitable index the database may still
+scan every matching row to find the newest orders. For `created_at DESC` and an ascending
+`id` tie-breaker, an index on `(created_at DESC, id ASC)` can help. For a single customer,
+consider `(customer_id, created_at DESC, id ASC)`. Check the query plan for the actual
+filters and data distribution. The admin creates no indexes.
+
+If the admin returns HTTP 504 while reading a sorted list, **Open without this sort**
+returns to page one in the default order with the current filters, search and page size.
+You can then narrow the date range before sorting again. A gateway's own timeout page
+may appear before the admin can show this link.
+
 Cursor links are signed, expire with the configured session age and are bound to the
 table, identity, filters, search, ordering and page size. Changing a filter, search or sort
 starts a new traversal. They do not freeze database contents; concurrent inserts/deletes

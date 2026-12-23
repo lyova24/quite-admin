@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from itsdangerous import BadData
 from starlette.exceptions import HTTPException
@@ -11,7 +11,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
 from .. import filters as list_filters
-from ..errors import NotFound
+from ..errors import NotFound, QueryTimeout
 from ..pagination import WindowAdapter
 from ..schema import Query, RecordPage, RelatedFilter
 
@@ -120,22 +120,38 @@ class ListingViews:
             if filter_errors:
                 raise HTTPException(422, "Correct the filters before exporting.")
             return await self._export(request, resource, query)
+        base = self._url(request, f"/models/{resource.slug}/")
         window = after = before = None
         if filter_errors:
             result = RecordPage([], 0)
-        elif cursor_mode:
-            if not isinstance(resource.adapter, WindowAdapter):
-                raise HTTPException(400, "This adapter does not support cursor pagination.")
-            after, before = self._window_boundaries(request, resource)
-            window = await self._read(
-                resource.adapter.list_window, resource.model, query, after=after, before=before
-            )
-            result = window
         else:
-            if "after" in request.query_params or "before" in request.query_params:
-                raise HTTPException(400, "Cursor parameters require cursor pagination.")
-            result = await self._read(resource.adapter.list, resource.model, query)
-        base = self._url(request, f"/models/{resource.slug}/")
+            if cursor_mode:
+                if not isinstance(resource.adapter, WindowAdapter):
+                    raise HTTPException(400, "This adapter does not support cursor pagination.")
+                after, before = self._window_boundaries(request, resource)
+                read = resource.adapter.list_window
+                boundaries = {"after": after, "before": before}
+            else:
+                if "after" in request.query_params or "before" in request.query_params:
+                    raise HTTPException(400, "Cursor parameters require cursor pagination.")
+                read = resource.adapter.list
+                boundaries = {}
+            try:
+                result = await self._read(read, resource.model, query, **boundaries)
+            except QueryTimeout:
+                if order:
+                    # Offer a fresh first page without retrying an expensive read.
+                    params = urlencode(
+                        [
+                            (key, value)
+                            for key, value in request.query_params.items()
+                            if key in {"q", "limit"} or key.startswith(("f.", "r."))
+                        ]
+                    )
+                    request.state.quite_admin_unsorted_url = base + ("?" + params if params else "")
+                raise
+            if cursor_mode:
+                window = result
         return_to = base + ("?" + str(request.query_params) if request.query_params else "")
 
         def query_url(**updates: Any) -> str:

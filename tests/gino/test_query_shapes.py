@@ -96,7 +96,8 @@ async def test_timestamp_and_uuid_window_compiles_without_count_or_offset():
     )
     assert result.next_key == {"id": ids[1], "created_at": moment}
     sql = statements[0][0]
-    assert "links.created_at <" in sql and "links.created_at =" in sql
+    assert "links.created_at <=" in sql
+    assert "links.created_at < " in sql and "links.created_at =" in sql
     assert "links.id >" in sql
     assert "ORDER BY links.created_at DESC, links.id ASC" in sql
     assert "count(" not in sql.lower() and "OFFSET" not in sql

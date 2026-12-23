@@ -18,7 +18,8 @@ from quite_admin.pagination import (
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
-from ._queries import paginate, predicates, search_predicate, validate_query
+from ._queries import predicates, search_predicate, validate_query
+from ._sql_pagination import sorted_page
 from ._sql_timeout import read_timeout, validate_timeout
 from ._sql_types import integer_bounds
 from ._sqlalchemy_relations import SQLAlchemyRelations
@@ -178,6 +179,7 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
                 if query.columns
                 else select(model)
             )
+            projection = statement
             statement = statement.where(
                 *predicates(
                     query,
@@ -213,8 +215,16 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
             def column(name):
                 return getattr(model, name)
 
-            statement = paginate(
-                statement, query, schema, column, after=after, before=before, window=window
+            statement = sorted_page(
+                projection,
+                statement,
+                inspect(model).persist_selectable,
+                query,
+                schema,
+                column,
+                after=after,
+                before=before,
+                window=window,
             )
             if query.columns:
                 records = [dict(row) for row in session.execute(statement).mappings()]

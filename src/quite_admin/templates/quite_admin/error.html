@@ -1,3 +1,11 @@
 {% extends "quite_admin/base.html" %}
 {% block title %}{{ status_code }} · {{ title }}{% endblock %}
-{% block content %}<section class="panel empty-state error-page"><p class="eyebrow">{{ status_code }}</p><h1>{{ t('Something needs your attention.') }}</h1><p class="subtitle">{{ t(error) }}</p><a class="button secondary" href="{{ url('/') }}">{{ t('Back to workspace') }}</a></section>{% endblock %}
+{% block content %}
+<section class="panel empty-state error-page">
+  <p class="eyebrow">{{ status_code }}</p>
+  <h1>{{ t('Something needs your attention.') }}</h1>
+  <p class="subtitle">{{ t(error) }}</p>
+  {% if unsorted_url %}<a class="button primary" href="{{ unsorted_url }}">{{ t('Open without this sort') }}</a>{% endif %}
+  <a class="button secondary" href="{{ url('/') }}">{{ t('Back to workspace') }}</a>
+</section>
+{% endblock %}

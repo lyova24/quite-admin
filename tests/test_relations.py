@@ -675,6 +675,52 @@ async def test_related_filters_count_before_pagination_and_combine_with_scalars(
             await adapter.list(models["children"], Query(related=(related,)))
 
 
+async def test_forward_filter_resolves_the_target_even_when_foreign_keys_are_not_enforced(tmp_path):
+    from sqlalchemy import Column, ForeignKey, Integer, MetaData, Table, create_engine
+
+    from quite_admin import RelatedFilter
+    from quite_admin.adapters.sql import SQLAdapter
+
+    engine = create_engine(f"sqlite:///{tmp_path}/forward.db")
+    metadata = MetaData()
+    parents = Table(
+        "parents",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("code", Integer, unique=True),
+    )
+    children = Table(
+        "children",
+        metadata,
+        Column("id", Integer, primary_key=True),
+        Column("parent_code", Integer, ForeignKey("parents.code")),
+    )
+    try:
+        metadata.create_all(engine)
+        with engine.begin() as connection:
+            connection.exec_driver_sql("PRAGMA foreign_keys = OFF")
+            connection.execute(parents.insert(), {"id": 1, "code": 2})
+            connection.execute(
+                children.insert(),
+                [
+                    {"id": 1, "parent_code": 2},
+                    {"id": 2, "parent_code": 1},
+                    {"id": 3, "parent_code": None},
+                ],
+            )
+        adapter = SQLAdapter(engine)
+        tables = {table.name: table for table in await adapter.discover()}
+        child = tables["children"]
+        relation = relation_to(adapter, child, tables["parents"], "many_to_one")
+        for parent_id, expected in ((1, [1]), (2, [])):
+            query = Query(related=(RelatedFilter(relation.name, {"id": parent_id}),))
+            result = await adapter.list(child, query)
+            assert result.total == len(expected)
+            assert [row["id"] for row in result.records] == expected
+    finally:
+        engine.dispose()
+
+
 @pytest.mark.parametrize("framework", ["fastapi", "litestar"])
 async def test_read_only_users_can_filter_by_related_records(auth, related_backend, framework):
     adapter, models = related_backend

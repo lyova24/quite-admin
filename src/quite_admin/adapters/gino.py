@@ -17,7 +17,8 @@ from quite_admin.pagination import finish_window, validate_window
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
 from ._gino_relations import GinoRelations
-from ._queries import paginate, predicates, search_predicate, validate_query
+from ._queries import predicates, search_predicate, validate_query
+from ._sql_pagination import sorted_page
 from ._sql_types import integer_bounds
 
 # SQLAlchemy 1.3's entry-point loader depends on the removed pkg_resources module.
@@ -144,6 +145,7 @@ class GinoAdapter(CheckedWrites, GinoRelations):
             statement = statement.with_only_columns(
                 [getattr(model, name).label(name) for name in query.columns]
             ).execution_options(model=None, return_model=False)
+        projection = statement
         conditions = list(
             predicates(
                 query,
@@ -175,8 +177,17 @@ class GinoAdapter(CheckedWrites, GinoRelations):
                 else await connection.scalar(select([func.count()]).select_from(statement.alias()))
             )
             rows = await connection.all(
-                paginate(
-                    statement, query, schema, column, after=after, before=before, window=window
+                sorted_page(
+                    projection,
+                    statement,
+                    self._table(model),
+                    query,
+                    schema,
+                    column,
+                    after=after,
+                    before=before,
+                    window=window,
+                    legacy=True,
                 )
             )
         records = (
