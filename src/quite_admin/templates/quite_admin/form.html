@@ -1,4 +1,4 @@
-{% extends "quite_admin/base.html" %}
+{% extends "quite_admin/_drawer_fragment.html" if relation_drawer else "quite_admin/base.html" %}
 {% block title %}{{ t('Create record' if creating else 'Record') }} · {{ resource.label }} · {{ title }}{% endblock %}
 {% from "quite_admin/_ui.html" import csrf_input with context %}
 {% block content %}
@@ -7,13 +7,13 @@
 {% from "quite_admin/_controls.html" import field_attributes with context %}
 
 <div class="record-editor">
-<a class="back-link" href="{{ back_url }}">← {{ back_label }}</a>
+{% if not relation_drawer %}<a class="back-link" href="{{ back_url }}">← {{ back_label }}</a>{% endif %}
 <div class="page-heading record-heading"><div><p class="eyebrow">{{ resource.label }}</p><h1>{{ t('Create record') if creating else resource.record_label(record) }}</h1></div>{% if can_delete %}<a class="button danger-outline" href="{{ navigation_url('/models/' ~ resource.slug ~ '/' ~ resource.schema.record_key(record) ~ '/delete') }}">{{ t('Delete record') }}</a>{% endif %}</div>
 <form method="post" action="{{ form_action }}" class="panel record-form">
   {{ csrf_input() }}
   {% if revision_token %}<input type="hidden" name="__revision" value="{{ revision_token }}">{% endif %}
   {% if errors %}<div class="alert" role="alert">{{ t(errors.get('__all__', 'Please correct the highlighted fields.')) }}{% for name, message in errors.items() if name not in values and name != '__all__' %}<p>{{ name }}: {{ t(message) }}</p>{% endfor %}</div>{% endif %}
-  {% if stale %}<p class="conflict-reload"><a class="button secondary" href="{{ form_action }}">{{ t('Reload record') }}</a></p>{% endif %}
+  {% if stale %}<p class="conflict-reload">{% if relation_drawer %}<button type="button" class="button secondary" data-drawer-reload>{{ t('Reload record') }}</button>{% else %}<a class="button secondary" href="{{ form_action }}">{{ t('Reload record') }}</a>{% endif %}</p>{% endif %}
   {% set writable_fields = fields|selectattr('name', 'in', writable)|list %}
   {% set readonly_fields = fields|rejectattr('name', 'in', writable)|list %}
   {% for heading, group_fields in [
@@ -34,7 +34,11 @@
     {% if editor.editable %}
     <input type="hidden" name="__relation_present__{{ relation.name }}" value="true">
     {% set relation_descriptions %}relation-help-{{ relation.name }} {% if editor.truncated %}relation-limit-{{ relation.name }} {% endif %}{% if errors.get('__relation__' ~ relation.name) %}relation-error-{{ relation.name }}{% endif %}{% endset %}
-    <div class="relation-picker" data-relation-picker data-endpoint="{{ editor.endpoint }}" data-messages='{{ picker_messages|tojson }}'>
+    <div class="relation-picker" data-relation-picker data-endpoint="{{ editor.endpoint }}" data-messages='{{ picker_messages|tojson }}'
+      {% if editor.can_create or editor.can_edit %}
+      data-target-url="{{ url('/models/' ~ editor.target.slug ~ '/') }}" data-drawer-query="{{ editor.drawer_query }}"
+      {% if editor.can_create %}data-can-create="true"{% endif %} {% if editor.can_edit %}data-can-edit="true"{% endif %}
+      {% endif %}>
     <select class="picker-native" id="relation-{{ relation.name }}" name="__relation__{{ relation.name }}"{{ field_attributes(relation_descriptions, errors.get('__relation__' ~ relation.name)) }} {% if editor.multiple %}multiple size="6"{% endif %}>
       {% if not editor.multiple %}<option value="">— {{ t('None') }} —</option>{% endif %}
       {% for key, label in editor.choices %}
@@ -56,7 +60,7 @@
     <h2 id="section-readonly">{{ t('Read-only fields' if editable else 'Record fields') }}</h2>
     <div class="form-grid">{% for field in readonly_fields %}{{ render_field(field) }}{% endfor %}</div>
   </section>{% endif %}
-  <div class="form-footer"><div class="button-group"><a class="button secondary" href="{{ back_url }}">{{ t('Cancel') if editable else t('Back') }}</a>{% if editable %}<button class="button primary" type="submit">{{ t('Create record' if creating else 'Save changes') }}</button>{% endif %}</div></div>
+  <div class="form-footer"><div class="button-group">{% if relation_drawer %}<button class="button secondary" type="button" data-drawer-cancel>{{ t('Cancel') }}</button>{% else %}<a class="button secondary" href="{{ back_url }}">{{ t('Cancel') if editable else t('Back') }}</a>{% endif %}{% if editable %}<button class="button primary" type="submit">{{ t('Create record' if creating else 'Save changes') }}</button>{% endif %}</div></div>
 </form>
 {% if record_actions %}<section class="record-actions" aria-labelledby="record-actions-title"><h2 id="record-actions-title">{{ t('Actions') }}</h2><div class="button-group">{% for action in record_actions %}<form method="post" action="{{ navigation_url('/models/' ~ resource.slug ~ '/' ~ resource.schema.record_key(record) ~ '/actions/' ~ action.slug) }}">{{ csrf_input() }}<button class="button secondary" type="submit">{{ action.label }}</button></form>{% endfor %}</div></section>{% endif %}
 </div>

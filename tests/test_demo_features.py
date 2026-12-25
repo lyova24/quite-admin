@@ -493,3 +493,54 @@ async def test_demo_product_import_checks_prices_and_stock(feature_demo):
         created = session.scalar(select(Product).where(Product.name == "Pocket pen"))
         assert created.price == Decimal("2.50") and created.category == "Stationery"
         assert created.stock == 0 and created.active is True
+
+
+async def test_order_drawer_creates_a_customer_without_saving_the_order(feature_demo):
+    from examples.common import Customer, Order
+
+    admin, _, sessions, client = feature_demo
+    resources = await admin.resources()
+    with sessions() as session:
+        order = session.scalar(select(Order).order_by(Order.id))
+        path = record_path(resources["orders"], order)
+        original = order.customer_id
+        order_id = order.id
+    page = await client.get(path)
+    assert 'data-target-url="/admin/models/customers/"' in page.text
+    target = "/admin/models/customers/new"
+    request = {
+        "headers": {"X-Quite-Admin-Drawer": "1"},
+        "params": {"source": "orders", "relation": "customer", "record": path.split("/")[-1]},
+    }
+    form = await client.get(target, **request)
+    assert form.status_code == 200 and "data-drawer-fragment" in form.text
+    assert "data-admin-tour" not in form.text
+    data = {
+        "__csrf": csrf(form),
+        "name": "Jo Example",
+        "email": "jo@example.test",
+        "active": "true",
+    }
+    result = await client.post(target, data=data, **request)
+    assert result.status_code == 200
+    selected = result.json()
+    assert selected["label"] == "Jo Example"
+    assert "jo@example.test" not in result.text
+    with sessions() as session:
+        created = session.scalar(select(Customer).where(Customer.email == data["email"]))
+        assert session.get(Order, order_id).customer_id == original
+        created_id = created.id
+    response = await client.post(
+        path,
+        data={
+            "__csrf": csrf(page),
+            "__revision": revision(page),
+            "__relation_present__customer": "true",
+            "__relation__customer": selected["key"],
+        },
+    )
+    assert response.status_code == 303
+    with sessions() as session:
+        assert session.get(Order, order_id).customer_id == created_id
+    history = await admin.storage.activities(collection="customers")
+    assert [event.action for event in history.events] == ["create"]

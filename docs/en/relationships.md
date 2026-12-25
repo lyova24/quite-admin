@@ -2,7 +2,8 @@
 
 Relationships appear inside the record's create form and unified record page. They save
 with scalar fields through **Create record** or **Save changes**. One-to-one and many-to-one relations use a single selector; one-to-many
-and many-to-many relations allow multiple selections. Targets must already exist.
+and many-to-many relations allow multiple selections. Choose existing records or
+create a record in the side panel before saving the main form.
 The record page displays values and allows editing immediately when permitted. Users with only
 view permission see the same page with read-only fields and relationships.
 
@@ -54,6 +55,30 @@ Omitting a relationship preserves it. Submitting an empty selection clears it wh
 Required foreign keys and delete-orphan relationships cannot be detached by the editor;
 it never deletes target records. Move a required child by choosing another parent on its own form.
 Invalid keys, unavailable targets and failed constraints reject the entire save.
+
+
+## Create or edit a related record in the side panel
+
+In the [example application](browser-demo.md), open an order and change its status.
+Under **Relationships**, use **Edit** beside the selected customer to correct their
+name, or choose **Create related record** and enter a new name and unique email.
+Save the customer. The panel closes, the picker shows the updated name or selects
+the new customer, and the order still contains your draft status. For a multiple
+relationship such as product tags, the new record is added to the selection.
+
+**The two saves are independent.** Saving the panel commits the related record and
+any relationships changed inside that panel immediately. Cancelling the order
+cannot undo that write. Save the order to apply your pending status and customer
+selection. To discard an unsaved panel draft, press Escape or choose **Cancel**.
+Validation errors and revision conflicts stay inside the panel. **Reload record**
+discards only the related draft.
+
+The built-in picker offers these controls with JavaScript on writable relationships
+when the target allows listing, viewing and the requested create or edit action.
+The server checks access again when opening and saving. The target's regular form
+handles field restrictions, validation, hooks and history. You can use its own
+relationship pickers, but only one side panel opens at a time. If a new target
+requires a link to a record that has no key yet, save that record first.
 
 
 ## Foreign-key labels

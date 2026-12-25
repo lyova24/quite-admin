@@ -483,6 +483,23 @@ label, .field-label { display: block; margin-bottom: 0.375rem; font-size: var(--
 .picker-chip > span { min-width: 0; overflow-wrap: anywhere; }
 .picker-chip .button { flex: none; border: 0; padding: .125rem .375rem; min-height: 1.625rem; background: transparent; }
 .picker-chip .button:hover { background: var(--hover); }
+.picker-selection-heading .picker-create { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; margin-inline-end: auto; color: var(--accent); border-color: transparent; background: transparent; }
+.picker-selection-heading .picker-create:hover { background: var(--accent-soft); }
+.picker-chip:has(.picker-edit) { flex-wrap: wrap; }
+.picker-chip .picker-edit { max-width: 100%; white-space: normal; color: var(--accent); }
+.relation-drawer { width: min(41rem, 100%); max-width: 100%; height: 100%; max-height: 100%; margin: 0 0 0 auto; padding: 0; color: var(--text); background: var(--bg); border: none; border-inline-start: var(--border); box-shadow: var(--popup-shadow); overscroll-behavior: contain; }
+.relation-drawer::backdrop { background: rgb(0 0 0 / 40%); }
+.relation-drawer-header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-4) var(--space-6); color: var(--muted); background: var(--paper); border-bottom: var(--border); }
+.relation-drawer-header > p { min-width: 0; overflow-wrap: anywhere; }
+.relation-drawer-header > .button { flex: none; }
+.relation-drawer-body { padding: var(--space-6); overflow-wrap: anywhere; }
+.relation-drawer-body .button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.relation-drawer-body > h2 { font-size: var(--text-title); margin-bottom: var(--space-6); }
+.relation-drawer-body .form-grid { grid-template-columns: minmax(0, 1fr); }
+.relation-drawer-body .relation-picker { max-width: 100%; }
+.relation-drawer-body .form-date-panel { position: static; flex-basis: 100%; }
+.relation-drawer-body .form-date-control { flex-wrap: wrap; }
+@media (max-width: 30em) { .relation-drawer-body, .relation-drawer-header { padding: var(--space-4); } }
 .picker-menu { position: relative; min-width: 0; width: 100%; }
 .picker-menu[open] { z-index: 12; }
 .picker-trigger { display: flex; justify-content: flex-start; width: 100%; max-width: 100%; gap: .5rem; white-space: normal; text-align: start; cursor: pointer; list-style: none; }

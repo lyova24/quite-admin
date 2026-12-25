@@ -76,11 +76,11 @@ const button = (path, text, cls = "secondary") =>
   `<a class="button ${cls}" href="${e(path)}">${e(t(text))}</a>`;
 // These controls are serialized, so construct them outside the live document.
 const controlDocument = document.implementation.createHTMLDocument("");
-const input = (field, value) => {
+const input = (field, value, drawer) => {
   const control = window.QuiteAdmin.createFieldControl(
     {...field, max_length: field.maxLength}, {id:'field-' + field.name, value, t, rows:6, ownerDocument:controlDocument});
-  // Both shell() and render() parse this HTML, dropping one initial newline each.
-  if (control.tagName === 'TEXTAREA') control.textContent = '\n\n' + value;
+  // The shell parses the form twice, the drawer once. Each parse drops one initial newline.
+  if (control.tagName === 'TEXTAREA') control.textContent = (drawer ? '\n' : '\n\n') + value;
   if (field.control === 'ticket') control.setAttribute('list','ticket-suggestions');
   return control.outerHTML;
 };
@@ -183,7 +183,7 @@ function listing(slug, query) {
   }).join("")}${c.canDelete !== false ? `<td class="delete-col"><a class="button small danger-outline delete-action" href="${href(slug, row.key, "/delete")}" title="${e(t("Delete record") + ": " + store.label(slug, row))}"><span class="sr-only">${e(t("Delete"))}</span><svg class="action-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></a></td>` : ""}</tr>`).join("") || `<tr><td colspan="${c.columns.length + (c.canDelete !== false ? 1 : 0) + (selectable ? 1 : 0)}"><div class="empty-state"><h2>${e(t(search ? "No matching records" : "No records"))}</h2><p>${e(t(search ? "Try a different search." : "This collection has no records yet."))}</p>${search || c.canCreate !== false ? button(search ? queryUrl({ q: "", page: 1 }) : href(slug, "new"), search ? "Clear" : "Create record") : ""}</div></td></tr>`}</tbody></table></div>
   <footer class="pagination"><span>${e(cursor?t("Browse records"):t("Page {number}",{number:page}))}<span class="pagination-divider">·</span>${e(t("{count} per page").replace("{count}", limit))}</span><div>${hasPrevious ? button(queryUrl(cursor?{before:rows[0].key,after:null}:{page:page-1}), "Previous", "secondary small") : ""}${hasNext ? button(queryUrl(cursor?{after:rows.at(-1).key,before:null}:{page:page+1}), "Next", "secondary small") : ""}</div></footer></section>`;
 }
-function recordPage(slug, key) {
+function recordPage(slug, key, drawer = false) {
   const c = store.collection(slug), creating = key === "new";
   if (creating && c.canCreate === false) throw new Error("This table is read only.");
   const row = creating ? { values: {}, links: {} } : store.record(slug, key);
@@ -195,18 +195,21 @@ function recordPage(slug, key) {
       ? {...field,label:t(field.label)} : field);
   const renderField = (field) => {
     const editable = writable.includes(field.name), value = row.values[field.name] ?? "";
-    return `<div class="form-field ${field.kind === "json" || field.multiline ? "wide" : ""}${editable ? "" : " is-readonly"}"><label id="label-${e(field.name)}" for="field-${e(field.name)}">${e(field.label)} ${editable ? field.nullable ? `<span class="optional-label">${e(t("optional"))}</span>` : "" : `<span class="field-tag">${e(t("Read only"))}</span>`}</label>${editable ? (field.control === "ticket" ? `<div class="demo-ticket-control">${input(field,value)}<datalist id="ticket-suggestions"><option value="DEMO-42"></option><option value="DEMO-73"></option><option value="DEMO-108"></option></datalist></div>` : input(field, value)) : `<div class="readonly-value" id="field-${e(field.name)}" aria-labelledby="label-${e(field.name)}">${field.display || field.urlTemplate ? renderValue(field,value,{t,e}) : e(display(c, field.name, row))}</div>`}${editable && (field.display === "url" || field.urlTemplate) && value ? `<div class="field-url-preview">${renderValue(field,value,{t,e})}</div>` : ""}${field.help?`<p class="field-help">${e(t(field.help))}</p>`:""}${creating && editable && field.hasDefault ? `<label class="checkbox-label"><input type="checkbox" name="__default__${e(field.name)}" checked>${e(t("Use model / database default"))}</label>` : ""}</div>`;
+    return `<div class="form-field ${field.kind === "json" || field.multiline ? "wide" : ""}${editable ? "" : " is-readonly"}"><label id="label-${e(field.name)}" for="field-${e(field.name)}">${e(field.label)} ${editable ? field.nullable ? `<span class="optional-label">${e(t("optional"))}</span>` : "" : `<span class="field-tag">${e(t("Read only"))}</span>`}</label>${editable ? (field.control === "ticket" ? `<div class="demo-ticket-control">${input(field, value, drawer)}<datalist id="ticket-suggestions"><option value="DEMO-42"></option><option value="DEMO-73"></option><option value="DEMO-108"></option></datalist></div>` : input(field, value, drawer)) : `<div class="readonly-value" id="field-${e(field.name)}" aria-labelledby="label-${e(field.name)}">${field.display || field.urlTemplate ? renderValue(field,value,{t,e}) : e(display(c, field.name, row))}</div>`}${editable && (field.display === "url" || field.urlTemplate) && value ? `<div class="field-url-preview">${renderValue(field,value,{t,e})}</div>` : ""}${field.help?`<p class="field-help">${e(t(field.help))}</p>`:""}${creating && editable && field.hasDefault ? `<label class="checkbox-label"><input type="checkbox" name="__default__${e(field.name)}" checked>${e(t("Use model / database default"))}</label>` : ""}</div>`;
   };
   const section = (title, content, id) => content ? `<section class="form-section${id === "section-readonly" ? " form-section-readonly" : ""}" aria-labelledby="${id}"><h2 id="${id}">${e(t(title))}</h2><div class="form-grid">${content}</div></section>` : "";
   const groups = [
     ["Record fields", fields.filter((f) => writable.includes(f.name) && f.kind !== "json")],
     ["Structured data", fields.filter((f) => writable.includes(f.name) && f.kind === "json")],
   ];
-  const pickerMessages = Object.fromEntries(Object.entries({ choose: "Choose records", chooseOne: "Choose a record", change: "Change selection", clear: "Clear selection", search: "Search related records", remove: "Remove", previous: "Previous", next: "Next", loading: "Loading…", empty: "No matching records.", failed: "Could not load records. Try again.", retry: "Retry", selected: "Selected", results: "Results", limit: "Select up to 1000 records." }).map(([key, value]) => [key, t(value)]));
+  const pickerMessages = Object.fromEntries(Object.entries(seed.pickerMessages).map(([name, text]) => [name, t(text)]));
   const relations = c.relations.map((relation) => {
     const selected = row.links[relation.name] || [], multiple = ["one_to_many", "many_to_many"].includes(relation.kind);
     if (!editable || relation.readonly || c.readonlyRelations?.includes(relation.name))
-      return `<div class="form-field wide is-readonly"><label>${e(relation.label)} <span class="field-tag">${e(t("Read only"))}</span></label><div class="readonly-value">${selected.map(key => `<a href="${href(relation.target,key)}">${e(store.label(relation.target,store.record(relation.target,key)))}</a>`).join(", ") || "—"}</div></div>`;
+      return `<div class="form-field wide is-readonly"><label>${e(relation.label)} <span class="field-tag">${e(t("Read only"))}</span></label><div class="readonly-value">${selected.map(key => {
+        const label = e(store.label(relation.target, store.record(relation.target, key)));
+        return drawer ? label : `<a href="${href(relation.target,key)}">${label}</a>`;
+      }).join(", ") || "—"}</div></div>`;
     const target = store.collection(relation.target);
     const keys = target.fields.filter(field => field.primaryKey);
     const options = target.records.map(other => {
@@ -215,7 +218,20 @@ function recordPage(slug, key) {
     }).join("");
     return `<div class="form-field wide"><label for="relation-${e(relation.name)}">${e(relation.label)}</label><div class="relation-picker" data-relation-picker data-endpoint="./" data-relation="${e(relation.name)}" data-messages="${e(JSON.stringify(pickerMessages))}"><select class="picker-native" id="relation-${e(relation.name)}" name="__relation__${e(relation.name)}" aria-describedby="relation-help-${e(relation.name)}" ${multiple ? `multiple size="6"` : ""}>${multiple ? "" : '<option value="">—</option>'}${options}</select></div><p class="field-help" id="relation-help-${e(relation.name)}">${e(t(multiple ? "Select one or more related records." : "Select one related record."))}</p></div>`;
   }).join("");
-  return `<div class="record-editor"><a class="back-link" href="${href(slug)}">← ${e(c.label)}</a><div class="page-heading record-heading"><div><p class="eyebrow">${e(c.label)}</p><h1>${e(creating ? t("Create record") : store.label(slug, row))}</h1></div>${creating || c.canDelete === false ? "" : button(href(slug, key, "/delete"), "Delete record", "danger-outline")}</div><form id="demo-record" class="panel record-form">${creating ? "" : `<input type="hidden" name="__revision" value="${e(store.revision(slug, key))}">`}<div class="alert" role="alert" id="form-error" hidden></div><button id="demo-reload" class="button secondary conflict-reload" type="button" hidden>${e(t("Reload record"))}</button>${groups.map(([heading, fields], index) => section(heading, fields.map(renderField).join(""), `section-${index}`)).join("")}${section("Relationships", relations, "section-relations")}${section("Read-only fields", fields.filter(f => !writable.includes(f.name)).map(renderField).join(""), "section-readonly")}<div class="form-footer"><div class="button-group">${button(href(slug), editable ? "Cancel" : "Back")}${editable ? `<button class="button primary">${e(t(creating ? "Create record" : "Save changes"))}</button>` : ""}</div></div></form>${!creating && editable && c.actions?.length ? `<section class="record-actions"><h2>${e(t("Actions"))}</h2><div class="button-group">${c.actions.map(action => `<form data-demo-action="${e(action.slug)}" data-revision="${e(store.revision(slug,key))}"><button class="button secondary" type="submit">${e(t(action.label))}</button></form>`).join("")}</div></section>` : ""}</div>`;
+  const cancel = drawer
+    ? `<button type="button" class="button secondary" data-drawer-cancel>${e(t("Cancel"))}</button>`
+    : button(href(slug), editable ? "Cancel" : "Back");
+  const form = `<form id="demo-record" class="panel record-form">
+    ${creating ? "" : `<input type="hidden" name="__revision" value="${e(store.revision(slug, key))}">`}
+    <div class="alert" role="alert" id="form-error" hidden></div>
+    <button id="demo-reload" class="button secondary conflict-reload" type="button" hidden>${e(t("Reload record"))}</button>
+    ${groups.map(([heading, fields], index) => section(heading, fields.map(renderField).join(""), `section-${index}`)).join("")}
+    ${section("Relationships", relations, "section-relations")}
+    ${section("Read-only fields", fields.filter(f => !writable.includes(f.name)).map(renderField).join(""), "section-readonly")}
+    <div class="form-footer"><div class="button-group">${cancel}${editable ? `<button class="button primary" type="submit">${e(t(creating ? "Create record" : "Save changes"))}</button>` : ""}</div></div>
+  </form>`;
+  if (drawer) return `<h2>${e(c.label)} · ${e(creating ? t("Create record") : store.label(slug, row))}</h2>${form}`;
+  return `<div class="record-editor"><a class="back-link" href="${href(slug)}">← ${e(c.label)}</a><div class="page-heading record-heading"><div><p class="eyebrow">${e(c.label)}</p><h1>${e(creating ? t("Create record") : store.label(slug, row))}</h1></div>${creating || c.canDelete === false ? "" : button(href(slug, key, "/delete"), "Delete record", "danger-outline")}</div>${form}${!creating && editable && c.actions?.length ? `<section class="record-actions"><h2>${e(t("Actions"))}</h2><div class="button-group">${c.actions.map(action => `<form data-demo-action="${e(action.slug)}" data-revision="${e(store.revision(slug,key))}"><button class="button secondary" type="submit">${e(t(action.label))}</button></form>`).join("")}</div></section>` : ""}</div>`;
 }
 function deletion(slug, key) {
   if (store.collection(slug).canDelete === false) throw new Error("This table is read only.");
@@ -266,6 +282,106 @@ async function withStoreLock(work) {
   const transaction = () => { restoreLatest(); return work(); };
   return navigator.locks ? navigator.locks.request(storageKey, transaction) : transaction();
 }
+function setupRecordForm(form, slug, key, onSave, onReload) {
+  setupPickers(form, slug);
+  const reload = form.querySelector(".conflict-reload");
+  reload.onclick = onReload;
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const submit = form.querySelector('button[type="submit"]');
+    if (!submit || submit.disabled) return;
+    submit.disabled = true;
+    try {
+      const result = await withStoreLock(() => {
+        if (!form.isConnected) return;
+        const c = store.collection(slug),
+          data = new FormData(form),
+          previous = key === "new" ? {} : store.record(slug, key).values,
+          values = {},
+          selections = {};
+        for (const field of c.fields) {
+          if (!data.has(field.name) || data.has("__default__" + field.name)) continue;
+          const value = data.get(field.name), original = previous[field.name];
+          if (field.kind === "string" && !field.control && !field.choices?.length &&
+              typeof original === "string" && value === original.replace(/\r\n?|\n/g, field.multiline ? "\n" : "")) {
+            values[field.name] = original;
+          } else {
+            values[field.name] = value === "" && field.nullable ? null
+              : field.control === "ticket" ? value.trim().toUpperCase() : value;
+          }
+        }
+        for (const relation of c.relations.filter(relation => form.elements.namedItem("__relation__" + relation.name)))
+          selections[relation.name] = data
+            .getAll("__relation__" + relation.name)
+            .filter(Boolean);
+        const saved = store.save(
+          slug,
+          key === "new" ? null : key,
+          values,
+          selections,
+          key === "new" ? null : data.get("__revision"),
+        );
+        persist();
+        return saved;
+      });
+      if (result && form.isConnected) onSave(result);
+    } catch (error) {
+      const alert = form.querySelector(".alert");
+      alert.hidden = false;
+      alert.textContent = t(error.message);
+      reload.hidden = !error.message.startsWith("This record changed");
+      alert.scrollIntoView({block: "nearest"});
+    } finally {
+      submit.disabled = false;
+    }
+  };
+}
+
+function openRelated(relation, {key, dialog, body, saved}) {
+  const slug = relation.target;
+  let cleanup;
+  function show() {
+    cleanup?.();
+    try {
+      restoreLatest();
+      const template = document.createElement("template");
+      template.innerHTML = recordPage(slug, key ?? "new", true);
+      window.QuiteAdmin.prefixDrawerIds(template.content);
+      body.replaceChildren(template.content);
+      dialog.scrollTop = 0;
+    } catch (error) {
+      body.innerHTML = '<div class="alert" role="alert"></div>';
+      body.firstElementChild.textContent = t(error.message);
+      return;
+    }
+    const form = body.querySelector("form");
+    form.querySelector("[data-drawer-cancel]").onclick = () => dialog.close();
+    cleanup = window.quiteAdminEnhanceFields(form);
+    window.quiteAdminEnhanceValues(form);
+    setupRecordForm(form, slug, key ?? "new", id => {
+      const row = store.record(slug, id);
+      const keys = store.collection(slug).fields.filter(field => field.primaryKey);
+      saved({key: id, label: relationLabel(relation, row), identity: relationIdentity(keys, row)});
+    }, show);
+    form.querySelector(".form-grid :is(input, select, textarea):not([hidden],[type=hidden],.picker-native)")?.focus({preventScroll:true});
+  }
+  dialog.addEventListener("close", () => cleanup?.(), {once: true});
+  show();
+}
+
+function setupPickers(scope, slug) {
+  for (const root of scope.querySelectorAll("[data-relation-picker]")) {
+    const relation = store.collection(slug).relations.find(item => item.name === root.dataset.relation);
+    root.loadOptions = async ({search, page}) => relationOptions(relation, search, page);
+    const target = store.collection(relation.target);
+    if (scope.closest('dialog') || target.serverOnlyWrites) continue;
+    if (target.canCreate) root.dataset.canCreate = "true";
+    if (target.canEdit) root.dataset.canEdit = "true";
+    root.openRelated = options => openRelated(relation, options);
+  }
+  window.QuiteAdmin.initRelationPickers();
+}
+
 async function inlineRequest(endpoint, options = {}) {
   const params = new URL(endpoint, location.href).searchParams;
   const slug = params.get("slug"), key = params.get("key"), name = params.get("field");
@@ -318,6 +434,7 @@ function trackRoute() {
 
 let cleanupFields, cleanupInline, cleanupHistory, cleanupListing;
 function render() {
+  document.querySelector("dialog.relation-drawer[open]")?.close();
   trackRoute();
   document.documentElement.lang = language;
   const loggedIn = signedIn;
@@ -457,15 +574,6 @@ function render() {
       params.set("page", "1"); params.delete("before"); params.delete("after");
       location.hash = href(slug) + "?" + params;
     };
-  if (slug) {
-    document.querySelectorAll("[data-relation-picker]").forEach((root) => {
-      const relation = store.collection(slug).relations.find((item) => item.name === root.dataset.relation);
-      root.loadOptions = async ({search, page}) => {
-        return relationOptions(relation,search,page);
-      };
-    });
-    window.QuiteAdmin.initRelationPickers();
-  }
   cleanupListing = window.quiteAdminEnhanceListing(document, location.pathname + "#/models/" + slug);
   const bulk = document.querySelector('[data-bulk-form]');
   if (bulk) bulk.onsubmit = event => {
@@ -581,53 +689,13 @@ function render() {
     link.href=url;link.download=slug+".csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
   const form = document.querySelector("#demo-record");
-  if (form)
-    form.onsubmit = async (event) => {
-      event.preventDefault();
-      const save = () => { try {
-        const c = store.collection(slug),
-          data = new FormData(form),
-          previous = key === "new" ? {} : store.record(slug, key).values,
-          values = {},
-          selections = {};
-        for (const field of c.fields) {
-          if (!data.has(field.name) || data.has("__default__" + field.name)) continue;
-          const value = data.get(field.name), original = previous[field.name];
-          if (field.kind === "string" && !field.control && !field.choices?.length &&
-              typeof original === "string" && value === original.replace(/\r\n?|\n/g, field.multiline ? "\n" : "")) {
-            values[field.name] = original;
-          } else {
-            values[field.name] = value === "" && field.nullable ? null
-              : field.control === "ticket" ? value.trim().toUpperCase() : value;
-          }
-        }
-        for (const relation of c.relations.filter(relation => form.elements.namedItem("__relation__" + relation.name)))
-          selections[relation.name] = data
-            .getAll("__relation__" + relation.name)
-            .filter(Boolean);
-        const restored = read("localStorage", storageKey);
-        if (restored) store = new Store(seed, JSON.parse(restored));
-        const saved = store.save(
-          slug,
-          key === "new" ? null : key,
-          values,
-          selections,
-          key === "new" ? null : data.get("__revision"),
-        );
-        persist();
-        if (location.hash === href(slug, saved)) render();
-        else location.hash = href(slug, saved);
-      } catch (error) {
-        const alert = document.querySelector("#form-error");
-        alert.hidden = false;
-        alert.textContent = t(error.message);
-        if (error.message.startsWith("This record changed")) document.querySelector("#demo-reload").hidden = false;
-      }};
-      if (navigator.locks) await navigator.locks.request(storageKey, save);
-      else save();
-    };
-  const reload = document.querySelector("#demo-reload");
-  if (reload) reload.onclick = () => render();
+  if (form) setupRecordForm(form, slug, key, saved => {
+    if (location.hash === href(slug, saved)) render();
+    else location.hash = href(slug, saved);
+  }, () => {
+    restoreLatest();
+    render();
+  });
   const remove = document.querySelector("#demo-delete");
   if (remove)
     remove.onsubmit = async (event) => {

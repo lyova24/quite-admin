@@ -857,3 +857,67 @@ async def test_related_lookup_accepts_uuid_and_complete_composite_keys(auth, tmp
                 assert result.status_code == 200 and result.json()["total"] == 0
     finally:
         engine.dispose()
+
+
+async def test_drawer_requires_a_writable_picker_and_checked_target(auth, related_backend):
+    adapter, models = related_backend
+    parent, _, _, tags = await seed(adapter, models)
+    source, target = models["parents"], models["tags"]
+    relation = relation_to(adapter, source, target, "many_to_many")
+    admin = Admin(auth=auth, secret_key="s" * 32, adapters=[adapter], secure_cookies=False)
+    admin.configure("parents", options=ModelOptions(relations=(relation.name,)))
+    parent_key = adapter.describe(source).record_key(parent)
+    tag_key = adapter.describe(target).record_key(tags[0])
+    path = "/models/tags/" + tag_key
+    headers = {"X-Quite-Admin-Drawer": "1"}
+    params = {"source": "parents", "relation": relation.name, "record": parent_key}
+    async with AsyncClient(transport=ASGITransport(app=admin), base_url="http://test") as client:
+        assert (await client.get(path, headers=headers, params=params)).status_code == 303
+        await login(client, "")
+        page = await client.get("/models/parents/" + parent_key)
+        assert 'data-can-create="true"' in page.text and 'data-can-edit="true"' in page.text
+        assert 'data-target-url="/models/tags/"' in page.text
+        drawer = await client.get(path, headers=headers, params=params)
+        assert drawer.status_code == 200 and "data-drawer-fragment" in drawer.text
+        assert "data-can-create" not in drawer.text and "data-can-edit" not in drawer.text
+        assert "data-admin-shell" not in drawer.text
+        assert "script-src 'none'" in drawer.headers["content-security-policy"]
+        assert "data-drawer-cancel" in drawer.text
+        data = {"__csrf": csrf(drawer), "__revision": revision(drawer), "name": "New <tag>"}
+
+        async def submit(**changes):
+            return await client.post(path, headers=headers, params=params, data={**data, **changes})
+
+        assert (await submit(__csrf="invalid")).status_code == 403
+        invalid = await submit(id="123")
+        assert invalid.status_code == 422 and "data-drawer-fragment" in invalid.text
+        assert (await submit(__revision="invalid")).status_code == 409
+        saved = await submit()
+        assert saved.status_code == 200 and saved.json() == {
+            "key": tag_key,
+            "identity": str(tags[0]["id"]),
+            "label": "New <tag>",
+        }
+        stale = await submit(name="Another draft")
+        assert stale.status_code == 409 and "data-drawer-reload" in stale.text
+        assert "Another draft" in stale.text
+        assert (
+            await adapter.related(source, relation.name, key(adapter, source, parent), Query())
+        ).total == 0
+
+        admin.configure("tags", options=ModelOptions(can_create=False, can_edit=False))
+        page = await client.get("/models/parents/" + parent_key)
+        assert "data-can-create" not in page.text and "data-can-edit" not in page.text
+        assert (await submit()).status_code == 403
+        assert (
+            await client.get("/models/tags/new", headers=headers, params=params)
+        ).status_code == 403
+        admin.configure("tags", options=ModelOptions(permission=lambda r, i, a: a != "view"))
+        assert (await submit()).status_code == 403
+        admin.configure("tags", options=ModelOptions())
+        admin.configure("parents", options=ModelOptions(readonly_relations=(relation.name,)))
+        assert (await submit()).status_code == 403
+        admin.configure("parents", options=ModelOptions(can_edit=False))
+        assert (await submit()).status_code == 403
+        row = await adapter.get(target, key(adapter, target, tags[0]))
+        assert row["name"] == "New <tag>"

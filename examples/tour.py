@@ -49,8 +49,8 @@ _TEXT = {
         ),
         "relationships": (
             "Choose related records",
-            "Search existing records by name or ID. Single relationships accept one choice; "
-            "multiple relationships keep your selections across search results and pages.",
+            "Search by name or ID. Create or edit a related record in the side panel. "
+            "The panel saves it immediately. Submit the main form to apply your selection.",
         ),
         "calendar": (
             "Dates and time",
@@ -91,8 +91,8 @@ _TEXT = {
         ),
         "relationships": (
             "Выбор связанных записей",
-            "Ищите существующие записи по имени или ID. Одиночная связь принимает одну запись; "
-            "множественная сохраняет выбор между результатами поиска и страницами.",
+            "Ищите по имени или ID. Создайте или измените связанную запись в боковой панели. "
+            "Она сохранится сразу. Чтобы применить выбор, сохраните основную форму.",
         ),
         "calendar": (
             "Даты и время",
@@ -185,7 +185,12 @@ class DemoAdmin(Admin):
     async def _render(self, request, template, *, status=200, trusted_scripts=(), **context):
         context.pop("tour_config", None)
         identity = getattr(request.state, "identity", None)
-        if identity is not None and status < 400 and template in _TOUR_TEMPLATES:
+        if (
+            identity is not None
+            and status < 400
+            and template in _TOUR_TEMPLATES
+            and not context.get("relation_drawer")
+        ):
             capabilities = await self._tour_capabilities(request)
             context["tour_config"] = build_tour_config(
                 lambda path: self._url(request, path),

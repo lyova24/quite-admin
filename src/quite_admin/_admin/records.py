@@ -262,6 +262,11 @@ class RecordViews:
     async def _edit_form(
         self, request: Request, resource: Resource, *, creating: bool, editable: bool = True
     ) -> Response:
+        drawer = (
+            await self._drawer_editor(request, resource, editable)
+            if request.headers.get("x-quite-admin-drawer") == "1"
+            else None
+        )
         navigation = await self._return_context(request)
         return_to = navigation[0] if navigation else None
         record = {} if creating else await self._record(resource, request.path_params["key"])
@@ -402,8 +407,10 @@ class RecordViews:
                     "info",
                     "quite_admin.record_created" if creating else "quite_admin.record_updated",
                     collection=resource.slug,
-                    status_code=303,
+                    status_code=200 if drawer else 303,
                 )
+                if drawer:
+                    return await self._drawer_result(request, drawer, saved)
                 if await self._allowed(request, resource, "view") or await self._allowed(
                     request, resource, "edit"
                 ):
@@ -436,13 +443,18 @@ class RecordViews:
                 stale = isinstance(exc, StaleRecord)
         if request.method == "POST":
             await self._restore_relation_labels(editors)
+        has_drawer = False
         for editor in editors:
             editor["label_counts"] = Counter(label for _, label in editor["choices"])
+            if not drawer and editor["editable"]:
+                has_drawer |= await self._drawer_controls(request, resource, editor)
         return await self._render(
             request,
             "quite_admin/form.html",
+            relation_drawer=bool(drawer),
             trusted_scripts=(
                 (("relations.js",) if any(item["editable"] for item in editors) else ())
+                + (("values.js", "forms.js") if has_drawer else ())
                 + (
                     ("forms.js",)
                     if editable
@@ -476,7 +488,8 @@ class RecordViews:
             stale=stale,
             editable=editable,
             record=record,
-            can_delete=not creating and await self._allowed(request, resource, "delete"),
+            can_delete=not (creating or drawer)
+            and await self._allowed(request, resource, "delete"),
             form_action=self._navigation_url(
                 request,
                 f"/models/{resource.slug}/new"
@@ -485,7 +498,7 @@ class RecordViews:
                 return_to,
             ),
             record_actions=[]
-            if creating
+            if creating or drawer
             else [
                 action
                 for action in resource.options.actions

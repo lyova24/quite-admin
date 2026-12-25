@@ -518,6 +518,20 @@ RUSSIAN = {
     "At most 10 relationship filters are supported.": "Допускается не более 10 фильтров по связям.",
     "Try different filters or search.": "Измените фильтры или поисковый запрос.",
     "Choose records": "Выбрать записи",
+    "Create related record": "Создать связанную запись",
+    (
+        "Saving here updates the related record immediately. "
+        "Save the main form to apply your selection."
+    ): ("Связанная запись сохранится сразу. Чтобы применить выбор, сохраните основную форму."),
+    "Could not open this record. Check your permissions or reload.": (
+        "Не удалось открыть запись. Проверьте права доступа или обновите страницу."
+    ),
+    "Could not confirm the save. Check the record before trying again.": (
+        "Сохранение не подтверждено. Проверьте запись перед повторной попыткой."
+    ),
+    "Saved, but the record is no longer available for selection.": (
+        "Запись сохранена, но больше недоступна для выбора."
+    ),
     "Search related records": "Поиск связанных записей",
     "Remove": "Убрать",
     "Loading…": "Загрузка…",

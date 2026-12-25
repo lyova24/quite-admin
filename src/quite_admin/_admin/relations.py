@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import inspect
 import json
+from urllib.parse import urlencode
 
 from starlette.exceptions import HTTPException
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ..config import FieldOptions
-from ..errors import NotFound, ValidationError
+from ..errors import AdminError, NotFound, ValidationError
 from ..relations import RelationAdapter
 from ..schema import Filter, Query
 from .foreign_keys import lookup_reader, lookup_rows
@@ -240,6 +242,95 @@ class RelationViews:
                 }
             )
         return editors
+
+    async def _drawer_controls(self, request, resource, editor):
+        # Only prepare buttons when rendering a form. Saving the parent does not
+        # require permission to create or edit every picker target.
+        target = editor["target"]
+        editor["can_create"] = await self._allowed(request, target, "create")
+        editor["can_edit"] = await self._allowed(request, target, "edit")
+        if not (editor["can_create"] or editor["can_edit"]):
+            return False
+        token = request.path_params.get("key")
+        editor["drawer_query"] = urlencode(
+            {
+                "source": resource.slug,
+                "relation": editor["relation"].name,
+                **({"record": token} if token else {}),
+            }
+        )
+        return True
+
+    async def _drawer_editor(self, request, target, editable):
+        # The target uses its ordinary record route and permissions. Independently
+        # validate the source picker on each request with the source record key.
+        denied = HTTPException(403, "This relationship is not writable.")
+        if (
+            not editable
+            or not await self._allowed(request, target, "list")
+            or not await self._allowed(request, target, "view")
+        ):
+            raise denied
+        params = request.query_params
+        source = (await self._request_resources(request)).get(params.get("source"))
+        if source is None:
+            raise denied
+        token = params.get("record")
+        path_params = {"slug": source.slug}
+        if token:
+            path_params["key"] = token
+        parent = Request({**request.scope, "path_params": path_params})
+        if not await self._allowed(parent, source, "edit" if token else "create"):
+            raise denied
+        editors = await self._available_relations(parent, source, creating=not token)
+        editor = next(
+            (
+                item
+                for item in editors
+                if item["editable"]
+                and item["target"] is target
+                and item["relation"].name == params.get("relation")
+            ),
+            None,
+        )
+        if editor is None:
+            raise denied
+        if token:
+            await self._record(source, token)
+            if editor["multiple"]:
+                linked = await self._read(
+                    source.adapter.related,
+                    source.model,
+                    editor["relation"].name,
+                    source.schema.parse_key(token),
+                    Query(limit=1, columns=self._picker_projection(editor)),
+                )
+                if linked.total > 1000:
+                    raise denied
+        return editor
+
+    async def _drawer_result(self, request, editor, saved):
+        target = editor["target"]
+        key = target.schema.record_key(saved)
+        # A handler can return just the key, or a write can move the row outside
+        # the caller's scope. Never derive a picker label from unverified values.
+        current = Request({**request.scope, "path_params": {"slug": target.slug, "key": key}})
+        try:
+            if await self._allowed(current, target, "list") and await self._allowed(
+                current, target, "view"
+            ):
+                row = await self._record(target, key)
+                return JSONResponse(
+                    {
+                        "key": key,
+                        "identity": self._related_identity(editor, row),
+                        "label": self._related_label(editor, row),
+                    }
+                )
+        except (AdminError, HTTPException):
+            # The write has committed. A failed refresh must not prompt a retry.
+            pass
+        return JSONResponse({"unavailable": True})
 
     async def _relation_options(self, request):
         filtering = request.query_params.get("purpose") == "filter"

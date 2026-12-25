@@ -49,7 +49,14 @@ Follow the [interface tour](interface-tour.md) for screenshots and a complete wa
 Single relationships use radio buttons and multiple relationships use checkboxes.
 Selected records remain visible outside the search results; search, pagination and
 clearing/removing selections use the same picker as the Python application.
-Changes are saved with **Save changes**, together with the record's scalar fields.
+Use **Save changes** to apply the selection together with the record's scalar fields.
+
+Try the [relationship editor](relationships.md) in **Orders**. Open an order, change
+**Status** and leave it unsaved. Next to the selected customer, choose **Edit**,
+change the name and save in the side panel. The customer label updates and your
+draft status stays in the order form. **Create related record** opens a blank
+customer form and selects the new customer when you save it. The customer is saved
+immediately in this browser, even if you later cancel the order form.
 
 In Price alerts, **Regional Price** fills both foreign-key columns from one selection.
 For an exact composite-key search, enter `{"region":"US","sku":"NOTE-001"}`.

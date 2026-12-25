@@ -90,7 +90,10 @@ class Rendering:
         # Discovery may itself have timed out. Rendering the timeout page must
         # not repeat that read or invoke navigation callbacks against the same DB.
         load_navigation = (
-            identity is not None and status != 504 and not context.get("list_fragment")
+            identity is not None
+            and status != 504
+            and not context.get("list_fragment")
+            and not context.get("relation_drawer")
         )
         if load_navigation:
             available = await self._request_resources(request)
@@ -121,6 +124,9 @@ class Rendering:
                 trusted_scripts = tuple(
                     name for name in trusted_scripts if name != "dashboard.js"
                 ) + ("dashboard.js",)
+        if context.get("relation_drawer"):
+            # Drawer controls run with the enclosing form's trusted scripts.
+            trusted_scripts = ()
         scripts = [
             {
                 "url": self._url(request, "/assets/" + name),
@@ -309,6 +315,16 @@ class Rendering:
             name: self.gettext(text)
             for name, text in {
                 "choose": "Choose records",
+                "create": "Create related record",
+                "edit": "Edit",
+                "close": "Close",
+                "separate": (
+                    "Saving here updates the related record immediately. "
+                    "Save the main form to apply your selection."
+                ),
+                "drawerFailed": "Could not open this record. Check your permissions or reload.",
+                "saveFailed": "Could not confirm the save. Check the record before trying again.",
+                "unavailable": "Saved, but the record is no longer available for selection.",
                 "chooseOne": "Choose a record",
                 "change": "Change selection",
                 "clear": "Clear selection",

@@ -2,6 +2,94 @@
 (() => {
   "use strict";
   let closeActivePicker;
+  // Render the target's normal form in a separate dialog, never inside the
+  // parent form. The same field and relation names may occur in both records.
+  function prefixDrawerIds(fragment) {
+    for (const node of fragment.querySelectorAll("[id]")) node.id = "drawer-" + node.id;
+    for (const attr of ["for", "aria-describedby", "aria-labelledby", "aria-controls", "list"]) {
+      for (const node of fragment.querySelectorAll("[" + attr + "]")) {
+        node.setAttribute(attr, node.getAttribute(attr).replace(/\S+/g, id => "drawer-" + id));
+      }
+    }
+  }
+
+  function openServerForm(root, {key, dialog, body, saved, close}, messages) {
+    const url = new URL(root.dataset.targetUrl + (key ? encodeURIComponent(key) : "new"), location.href);
+    url.search = root.dataset.drawerQuery;
+    const lifetime = new AbortController();
+    const csrf = root.closest("form").querySelector('[name="__csrf"]').value;
+    let cleanup;
+    dialog.addEventListener("close", () => { lifetime.abort(); cleanup?.(); }, {once: true});
+
+    function notify(message) {
+      const alert = document.createElement("p");
+      alert.className = "alert";
+      alert.setAttribute("role", "alert");
+      alert.textContent = message;
+      body.prepend(alert);
+      dialog.scrollTop = 0;
+    }
+
+    async function request(form) {
+      if (dialog.hasAttribute("aria-busy")) return;
+      const submit = form ? new URLSearchParams(new FormData(form)) : null;
+      dialog.setAttribute("aria-busy", "true");
+      close.disabled = !!submit;
+      body.inert = true;
+      try {
+        const response = await fetch(url, {
+          method: submit ? "POST" : "GET",
+          headers: {"X-Quite-Admin-Drawer": "1"},
+          credentials: "same-origin", mode: "same-origin", redirect: "error",
+          signal: lifetime.signal, body: submit,
+        });
+        if (submit && response.ok) {
+          const result = await response.json();
+          if (!dialog.open) return;
+          if (!result.unavailable) return saved(result);
+          cleanup?.();
+          body.replaceChildren();
+          notify(messages.unavailable);
+          return;
+        }
+        const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+        const fragment = doc.querySelector("[data-drawer-fragment]");
+        const target = fragment?.querySelector("form.record-form");
+        if (!dialog.open) return;
+        if (!target || target.querySelector('[name="__csrf"]')?.value !== csrf) {
+          throw new Error("Missing related form");
+        }
+        prefixDrawerIds(fragment);
+        for (const link of fragment.querySelectorAll("a[href]")) {
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+        }
+        target.addEventListener("submit", event => { event.preventDefault(); request(target); });
+        target.querySelector("[data-drawer-cancel]").addEventListener("click", () => dialog.close());
+        target.querySelector("[data-drawer-reload]")?.addEventListener("click", () => request());
+        cleanup?.();
+        body.replaceChildren(fragment);
+        cleanup = window.quiteAdminEnhanceFields(target);
+        window.quiteAdminEnhanceValues(target);
+        initRelationPickers();
+        dialog.scrollTop = 0;
+        body.inert = false;
+        const first = target.querySelector('[aria-invalid="true"]:not([hidden])')
+          || target.querySelector(".form-grid :is(input, select, textarea):not([hidden],[type=hidden],.picker-native)");
+        first?.focus({preventScroll: true});
+      } catch (error) {
+        if (!dialog.open) return;
+        if (!form) body.replaceChildren();
+        notify(form ? messages.saveFailed : messages.drawerFailed);
+      } finally {
+        close.disabled = false;
+        dialog.removeAttribute("aria-busy");
+        body.inert = false;
+      }
+    }
+    request();
+  }
+
   function initRelationPickers() {
     document.querySelectorAll("[data-relation-picker]:not([data-picker-ready])").forEach((root) => {
       root.dataset.pickerReady = "true";
@@ -96,7 +184,56 @@
         summary.focus();
       });
       clear.classList.add("picker-clear");
+      const create = root.dataset.canCreate === "true" && button(messages.create, () => openDrawer(null, create));
+      if (create) {
+        create.classList.add("picker-create");
+        create.setAttribute("aria-haspopup", "dialog");
+        heading.append(create);
+      }
       heading.append(selectionCount, clear);
+
+      function openDrawer(key, opener) {
+        closePicker();
+        const dialog = element("dialog", null, "relation-drawer");
+        dialog.setAttribute("aria-label", opener.getAttribute("aria-label") || messages.create);
+        const header = element("div", null, "relation-drawer-header");
+        const close = button(messages.close, () => dialog.close());
+        const body = element("div", messages.loading, "relation-drawer-body");
+        header.append(element("p", messages.separate), close);
+        dialog.append(header, body);
+        dialog.addEventListener("cancel", event => {
+          if (close.disabled) event.preventDefault();
+        });
+        dialog.addEventListener("close", () => {
+          dialog.remove();
+          (opener.isConnected && !opener.disabled ? opener : summary).focus({preventScroll: true});
+        }, {once: true});
+        function saved(item) {
+          if (!dialog.open) return;
+          if (!select.multiple) chosen.clear();
+          chosen.set(item.key, {label: item.label, identity: item.identity});
+          for (const option of select.options) {
+            if (option.value !== item.key) continue;
+            option.textContent = item.label;
+            option.removeAttribute("label");
+            option.dataset.identity = item.identity || "";
+          }
+          // Discard the cached page, including any search still in flight.
+          clearTimeout(timer);
+          controller?.abort();
+          ++sequence;
+          loaded = false;
+          items = [];
+          renderItems();
+          sync();
+          dialog.close();
+        }
+        document.body.append(dialog);
+        dialog.showModal();
+        const options = {key, dialog, body, saved, close};
+        if (root.openRelated) root.openRelated(options);
+        else openServerForm(root, options, messages);
+      }
 
       function sync() {
         const available = new Set(Array.from(select.options, option => option.value));
@@ -118,6 +255,13 @@
             ? label + " · " + identity : label;
           const chip = element("span", null, "picker-chip");
           chip.append(element("span", caption));
+          if (root.dataset.canEdit === "true") {
+            const edit = button(messages.edit, () => openDrawer(key, edit));
+            edit.classList.add("picker-edit");
+            edit.setAttribute("aria-label", messages.edit + ": " + caption);
+            edit.setAttribute("aria-haspopup", "dialog");
+            chip.append(edit);
+          }
           const remove = button("×", () => {
             chosen.delete(key);
             sync();
@@ -128,7 +272,9 @@
           chip.append(remove);
           selected.append(chip);
         }
-        heading.hidden = selected.hidden = !chosen.size;
+        heading.hidden = !create && !chosen.size;
+        selected.hidden = clear.hidden = selectionCount.hidden = !chosen.size;
+        if (create) create.disabled = select.multiple && chosen.size >= 1000;
         selectionCount.textContent = `${messages.selected} · ${chosen.size}`;
         triggerLabel.textContent = select.multiple ? messages.choose
           : chosen.size ? (messages.change || "Change selection") : (messages.chooseOne || "Choose a record");
@@ -292,6 +438,6 @@
       sync();
     });
   }
-  window.QuiteAdmin = { ...window.QuiteAdmin, initRelationPickers };
+  window.QuiteAdmin = { ...window.QuiteAdmin, initRelationPickers, prefixDrawerIds };
   initRelationPickers();
 })();

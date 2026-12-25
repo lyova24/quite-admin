@@ -359,6 +359,7 @@ async def build(output):
                         "title": admin.title,
                         "translations": RUSSIAN,
                         "messageAliases": MESSAGE_ALIASES,
+                        "pickerMessages": admin._picker_messages(),
                         "formMessages": {
                             lang: {
                                 name: Translator(lang).gettext(name)
