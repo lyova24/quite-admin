@@ -19,6 +19,7 @@ All `Admin(...)` arguments are keyword-only. Configure the instance before servi
 | `logger`, `log_structured` | `None`, `False`; application-owned [logging](logging.md) |
 | `hooks` | `None`; optional `OperationHooks` for the [write lifecycle](extensions.md) |
 | `storage` | `None`; environment URL or private local SQLite, or an explicit path, URL or `AdminStore`; see [storage](storage.md) |
+| `job_executor` | By default (`None`), imports and filtered bulk actions run in an asyncio task. Supply an async callback to enqueue job IDs for [external workers](extensions.md#running-workers) |
 | `history_enabled` | `True`; record and display activity history |
 | `history_level` | `"changes"`; committed writes; `"audit"` adds authentication, exports and failures, `"all"` adds reads |
 | `history_retention_days` | `90`; positive days to retain history, or `None` to disable cleanup; [retention](storage.md) |
@@ -103,7 +104,8 @@ For reflection, use `admin.configure("table_name", options=...)` without a model
 | `create_handler`, `update_handler` | Per-model services replacing native creation/editing; see [services and schemas](extensions.md) |
 | `actions` | Tuple of permission-checked `RecordAction` buttons on the record page |
 | `bulk_actions` | `()`; per-table `RecordAction` commands available only in the list's right-hand icon menu; [bulk actions](extensions.md#bulk-actions) |
-| `bulk_delete` | `True`; allow page-local bulk delete subject to ordinary delete permission; [bulk actions](extensions.md) |
+| `bulk_all` | `False` by default. Allow [background jobs](extensions.md#background-jobs) on every record matching the applied filters |
+| `bulk_delete` | `True`; allow bulk delete subject to ordinary delete permission; [bulk actions](extensions.md) |
 
 `FieldOptions(read_only=True)` also makes a field read-only.
 Unknown configuration fields raise a configuration error.

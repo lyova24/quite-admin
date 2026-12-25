@@ -165,6 +165,7 @@ def make_demo():
             create_schema=ProductValues,
             update_schema=ProductValues,
             fields={"stock": FieldOptions(help_text="Available units in the warehouse.")},
+            bulk_all=True,
             bulk_actions=(RecordAction("deactivate", "Deactivate products", deactivate_product),),
         ),
     )

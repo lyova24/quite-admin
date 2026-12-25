@@ -164,6 +164,7 @@ async def build(output):
                     "canCreate": resource.options.can_create and not server_only_writes,
                     "canEdit": resource.options.can_edit and not server_only_writes,
                     "canDelete": resource.options.can_delete and not server_only_writes,
+                    "bulkAll": resource.options.bulk_all and not server_only_writes,
                     "bulkDelete": resource.options.bulk_delete and not server_only_writes,
                     "serverOnlyWrites": server_only_writes,
                     "readonlyRelations": resource.options.readonly_relations,

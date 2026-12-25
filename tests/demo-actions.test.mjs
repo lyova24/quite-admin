@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {advanceJob, controlJob, errorReport, prepareJob, startJob} from '../demo/jobs.mjs';
 import {Store} from '../demo/store.mjs';
 import {bulkCommands, runBulk, runRecordAction} from '../demo/actions.mjs';
 import {activityPage, filterActivity} from '../demo/activity.mjs';
@@ -55,4 +56,69 @@ test('history resolves identical command codes per table in both views', () => {
     assert.ok(scoped.includes('Custom action: Reset price'));
     assert.ok(!scoped.includes('Reset order'));
   }
+});
+
+test('all-matching jobs snapshot only filtered rows across pages, checkpoint and skip stale rows', () => {
+  let store = new Store(seed);
+  const query = new URLSearchParams('f.active.eq=true&page=2');
+  const pending = prepareJob(store, 'products', 'action:deactivate', query);
+  assert.ok(pending.total > 5);
+  assert.equal(pending.total, store.filter('products', query).length);
+  const [first, second] = pending.keys;
+  const original = store.record('products', first).values.name;
+  const job = startJob(store, pending);
+  store.save('products', first, {name:'Changed after confirmation'}, {});
+  advanceJob(store, job);
+  assert.equal(job.succeeded, 1);
+  assert.deepEqual(job.failed.map(item => item.key), [first]);
+  assert.equal(store.record('products', first).values.active, 'true');
+  assert.equal(store.record('products', second).values.active, 'false');
+  controlJob(job, 'pause');
+  store = new Store(seed, JSON.parse(JSON.stringify(store.snapshot())));
+  const [restored] = store.jobs;
+  advanceJob(store, restored);
+  assert.equal(restored.succeeded, 1);
+  controlJob(restored, 'resume');
+  for (let i=0; i<pending.total && restored.status === 'running'; i++) advanceJob(store, restored);
+  assert.equal(restored.succeeded, pending.total - 1);
+  assert.equal(store.filter('products', query).length, 1);
+  assert.equal(errorReport(restored), 'row,status\r\n1,409\r\n');
+  controlJob(restored, 'retry');
+  assert.deepEqual(restored.keys, [first]);
+  advanceJob(store, restored);
+  assert.equal(store.record('products', first).values.active, 'true');
+  assert.equal(restored.succeeded, pending.total - 1);
+  store.save('products', first, {name:original}, {});
+  controlJob(restored, 'retry');
+  advanceJob(store, restored);
+  assert.equal(restored.status, 'completed');
+  assert.equal(restored.succeeded, pending.total);
+  assert.deepEqual(restored.failed, []);
+  assert.equal(store.activity.filter(item => item.action === 'action:deactivate' && item.outcome === 'success').length, pending.total);
+});
+
+test('all-matching deletion cancels between batches and cannot bypass disabled actions', () => {
+  const store = new Store(seed);
+  const query = new URLSearchParams('q=e');
+  const pending = prepareJob(store, 'products', 'delete', query);
+  const job = startJob(store, pending);
+  advanceJob(store, job);
+  assert.equal(job.succeeded, 2);
+  controlJob(job, 'cancel');
+  controlJob(job, 'resume');
+  advanceJob(store, job);
+  assert.equal(job.status, 'cancelled');
+  assert.equal(job.succeeded, 2);
+  assert.throws(() => prepareJob(store, 'notes', 'delete', query), /Unknown action/);
+  assert.throws(() => prepareJob(store, 'products', 'action:unknown', query), /Unknown action/);
+  const second = startJob(store, prepareJob(store, 'products', 'delete', query));
+  store.collection('products').bulkDelete = false;
+  advanceJob(store, second);
+  assert.equal(second.status, 'stopped');
+  assert.equal(second.succeeded, 0);
+  store.collection('products').bulkDelete = true;
+  controlJob(second, 'resume');
+  advanceJob(store, second);
+  assert.equal(second.succeeded, 2);
+  assert.doesNotMatch(errorReport({failed:[{row:'=danger()', status:'@message'}]}), /[=@]/);
 });

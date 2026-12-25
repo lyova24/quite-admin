@@ -4,7 +4,9 @@
 
 - Enable CSV and XLSX imports with `ModelOptions.import_fields` and optional `import_relations`. Download templates with table-prefixed headers. Creation, updates, clearing fields and related record creation each require explicit consent. Try importing products or orders with customers in the examples and browser demo.
 - Review up to 10,000 import rows in pages of 25. Search changes, jump to errors and check the number of distinct new related records. Confirmation covers all ready rows across pages and filters.
+- Run confirmed CSV and XLSX imports as background jobs in batches of 50. Track progress, pause, resume or cancel, then review results, download errors by source row and retry failures. Each import confirmation is single-use.
 - Create or edit a related record in a side panel, keep the parent draft and refresh the selection after saving. The related record saves independently. Try it on an order and its customer.
+- Enable background bulk actions across a filtered table with `bulk_all=True`. Review the selection, pause or resume work, cancel, download errors and retry failed rows. Use the built-in asyncio worker or enqueue IDs with `Admin(job_executor=...)`.
 
 ## 0.9.7 — 2026-12-24
 

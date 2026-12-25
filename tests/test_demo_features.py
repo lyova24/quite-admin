@@ -21,7 +21,7 @@ from examples.showcase import (
     RegionalPrice,
 )
 
-from .helpers import confirmation, csrf, login, revision
+from .helpers import apply_import, confirmation, csrf, login, revision
 
 
 @pytest.fixture(params=["fastapi", "litestar"])
@@ -37,7 +37,10 @@ async def feature_demo(request, tmp_path, monkeypatch):
             admin.mount_fastapi(app)
         else:
             app = Litestar(route_handlers=[admin.litestar_route()])
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        async with (
+            admin.lifespan(),
+            AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        ):
             await login(client)
             yield admin, engine, sessions, client
     finally:
@@ -478,13 +481,7 @@ async def test_demo_product_import_checks_prices_and_stock(feature_demo):
     assert "Ready: 2" in page.text and "To create: 1" in page.text and "To update: 1" in page.text
     assert "Failed: 5" in page.text
     assert "Invalid values in price" in page.text and "Invalid values in stock" in page.text
-    result = await client.post(
-        path,
-        data={
-            "__csrf": csrf(page),
-            "__confirmation": confirmation(page),
-        },
-    )
+    result = await apply_import(client, page)
     assert "Succeeded: 2" in result.text
     with sessions() as session:
         product = session.get(Product, first)
@@ -544,3 +541,35 @@ async def test_order_drawer_creates_a_customer_without_saving_the_order(feature_
         assert session.get(Order, order_id).customer_id == created_id
     history = await admin.storage.activities(collection="customers")
     assert [event.action for event in history.events] == ["create"]
+
+
+async def test_demo_product_job_deactivates_the_filtered_set(feature_demo):
+    admin, _, sessions, client = feature_demo
+    queue = []
+
+    async def enqueue(job_id):
+        queue.append(job_id)
+
+    admin.job_executor = enqueue
+    base = "/admin/models/products/"
+    query = "?f.active.eq=true&f.category.eq=Stationery&limit=1"
+    listing = await client.get(base + query)
+    assert "data-bulk-matching" in listing.text
+    review = await client.post(
+        base + "jobs/start" + query,
+        data={"__csrf": csrf(listing), "action": "action:deactivate"},
+    )
+    assert review.status_code == 200 and "Matching records: 2" in review.text
+    accepted = await client.post(
+        review.request.url,
+        data={"__csrf": csrf(review), "__confirmation": confirmation(review)},
+    )
+    assert accepted.status_code == 303
+    await admin.run_bulk_job(queue.pop())
+    job = await client.get(accepted.headers["location"], headers={"X-Quite-Admin-Job": "1"})
+    assert job.json()["succeeded"] == 2 and job.json()["status"] == "completed"
+    with sessions() as session:
+        active = session.scalars(select(Product.category).where(Product.active)).all()
+        assert "Stationery" not in active and "Kitchen" in active
+    events = await admin.storage.activities(collection="products", action="action:deactivate")
+    assert len(events.events) == 2

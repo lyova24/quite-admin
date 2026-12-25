@@ -22,6 +22,7 @@ BUILTIN_SCRIPTS = {
     "inline.js": (),
     "imports.js": (),
     "history.js": ("datetime.js",),
+    "jobs.js": (),
     "values.js": (),
     "tour.js": (),
 }

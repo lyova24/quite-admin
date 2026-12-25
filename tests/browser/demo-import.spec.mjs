@@ -23,6 +23,17 @@ async function downloadTemplate(page, format) {
 
 const csvFile = text => ({name:'changes.csv', mimeType:'text/csv', buffer:Buffer.from(text)});
 
+async function runImport(page, count) {
+  await page.getByRole('button', {name:`Apply changes (${count})`, exact:true}).click();
+  await expect(page).toHaveURL(/#\/jobs\/products\/[^/]+$/);
+  await expect(page.getByRole('heading', {name:'Background job', exact:true})).toBeVisible();
+  await expect(page.locator('.job-panel h2')).toContainText('Data import');
+  await expect(page.locator('.job-target')).toContainText('Completed', {timeout:10000});
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', String(count));
+  await page.getByRole('link', {name:'Import results'}).click();
+  await expect(page.getByRole('heading', {name:'Import results'})).toBeVisible();
+}
+
 test('demo downloads a blank CSV, checks revisions on import and keeps the original query', async ({page, context}) => {
   await login(page);
   await page.getByRole('link', {name:'Import data'}).click();
@@ -48,7 +59,8 @@ test('demo downloads a blank CSV, checks revisions on import and keeps the origi
   await other.locator('#field-price').fill('21.50');
   await other.getByRole('button', {name:'Save changes'}).click();
   await expect(other.locator('[name=__revision]')).not.toHaveValue(revision);
-  await page.getByRole('button', {name:'Apply changes (2)'}).click();
+  await page.bringToFront();
+  await runImport(page, 2);
   await expect(summary).toHaveText('Succeeded: 1 Failed: 1');
   await expect(page.locator('.import-results')).toContainText('Record changed since preview');
   await page.getByRole('link', {name:'Back to records'}).click();
@@ -112,7 +124,7 @@ sys.stdout.buffer.write(output.getvalue())
   });
   await page.getByRole('button', {name:'Preview changes'}).click();
   await expect(page.locator('.import-diff')).toHaveCount(3);
-  await page.getByRole('button', {name:'Apply changes (1)'}).click();
+  await runImport(page, 1);
   await expect(page.getByRole('status')).toHaveText('Succeeded: 1 Failed: 0');
   await page.getByRole('link', {name:'Back to records'}).click();
   await expect(page.locator('[data-list-field=price]')).toContainText('20.50');
@@ -142,7 +154,7 @@ test('spreadsheet creation is opt-in and does not change existing products', asy
   await expect(page.getByRole('status')).toContainText('To create: 1');
   await expect(results).toContainText('Ready to create');
   await expect(page.locator('#demo-import-apply input[type=checkbox]')).toHaveCount(0);
-  await page.getByRole('button', {name:'Apply changes (1)'}).click();
+  await runImport(page, 1);
   await expect(results).toContainText('Created');
   await page.getByRole('link', {name:'Back to records'}).click();
   await expect(page.locator('[data-list-field=name]')).toContainText('Everyday notebook');
@@ -166,9 +178,48 @@ test('clearing a field requires both update and clear permissions', async ({page
   await preview.click();
   await expect(page.locator('.import-diff')).toContainText('Empty string');
   await expect(page.locator('.import-results')).toContainText('Ready to update');
-  await page.getByRole('button', {name:'Apply changes (1)'}).click();
+  await runImport(page, 1);
   await expect(page.locator('.import-results')).toContainText('Updated');
   await page.getByRole('link', {name:'Back to records'}).click();
   await page.locator('.record-row-link').first().click();
   await expect(page.locator('#field-category')).toHaveValue('');
+});
+
+test('a large import resumes after a reload and keeps its complete report', async ({page}) => {
+  test.setTimeout(45000);
+  await login(page);
+  await page.getByRole('link', {name:'Import data'}).click();
+  await page.getByLabel('Allow creating new records').check();
+  const lines = Array.from({length:1000}, (_, i) => `,Batch item ${i},Stationery,12.50`);
+  const file = csvFile(['products.id,products.name,products.category,products.price', ...lines].join('\r\n'));
+  await page.getByLabel('CSV or XLSX file').setInputFiles(file);
+  await page.getByRole('button', {name:'Preview changes'}).click();
+  await expect(page.locator('#import-count')).toHaveText('Rows 1–25 of 1000');
+  await page.getByRole('button', {name:'Apply changes (1000)'}).click();
+  await expect(page.getByRole('heading', {name:'Background job', exact:true})).toBeVisible();
+  const bar = page.getByRole('progressbar');
+  const status = page.locator('.job-target');
+  await expect(bar).toHaveAttribute('max', '1000');
+  await expect(bar).toHaveAttribute('value', /^[1-9]\d*$/);
+  await page.getByRole('button', {name:'Pause', exact:true}).click();
+  await expect(status).toContainText('Paused');
+  await expect(page.getByRole('link', {name:'Import results'})).toHaveCount(0);
+  const saved = await bar.getAttribute('value');
+  expect(Number(saved)).toBeGreaterThan(0);
+  expect(Number(saved)).toBeLessThan(1000);
+  await page.reload();
+  await expect(status).toContainText('Paused');
+  await expect(bar).toHaveAttribute('value', saved);
+  await page.getByRole('button', {name:'Resume', exact:true}).click();
+  await expect(status).toContainText('Completed', {timeout:25000});
+  await expect(page.locator('.job-stats dd')).toHaveText(['1000','0','0']);
+  await page.getByRole('link', {name:'Import results'}).click();
+  await expect(page.locator('.import-summary')).toContainText('Succeeded: 1000');
+  await expect(page.locator('#import-count')).toHaveText('Rows 1–25 of 1000');
+  await page.locator('#import-page').fill('40');
+  await page.locator('#import-page').press('Enter');
+  await expect(page.locator('#import-count')).toHaveText('Rows 976–1000 of 1000');
+  await expect(page.locator('.import-results tbody tr').last()).toContainText('Created');
+  await page.goto('/?lang=en#/models/products/?q=Batch%20item%20999');
+  await expect(page.locator('[data-list-field=name]')).toContainText('Batch item 999');
 });

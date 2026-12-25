@@ -42,9 +42,10 @@ export class Store {
       return [slug, copy];
     }));
     this.activity = structuredClone(restored?.activity || initialActivity(seed));
+    this.jobs = structuredClone(restored?.jobs || []);
   }
   snapshot() {
-    return {collections: this.state, activity: this.activity};
+    return {collections: this.state, activity: this.activity, jobs: this.jobs};
   }
   log(collection, action, key = null, changes = [], outcome = "success", status_code = 200) {
     this.activity.unshift({id: Math.max(0, ...this.activity.map(event => event.id)) + 1,

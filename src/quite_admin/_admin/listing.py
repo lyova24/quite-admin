@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -52,48 +53,13 @@ class ListingViews:
             raise HTTPException(
                 400, "Cursor pagination requires a supported sort field and no page number."
             )
-        search = request.query_params.get("q", "")[:500]
-        search_fields = resource.options.search_fields
-        if search_fields is None:
-            search_fields = tuple(item.name for item in fields if item.kind == "string")
-        search_fields = tuple(name for name in search_fields if name in visible)
-        filter_fields = list_filters.controls(resource)
-        try:
-            filters, filter_errors, active = list_filters.parse(
-                resource, filter_fields, request.query_params
-            )
-        except ValueError as exc:
-            raise HTTPException(400, "Invalid filter.") from exc
-        relation_filters = await self._list_relation_filters(request, resource)
-        related = []
-        allowed_relations = {"r." + item["relation"].name: item for item in relation_filters}
-        for name, token in request.query_params.items():
-            if not name.startswith("r."):
-                continue
-            if name not in allowed_relations or len(request.query_params.getlist(name)) != 1:
-                raise HTTPException(400, "Invalid filter.")
-            if not token:
-                continue
-            editor = allowed_relations[name]
-            try:
-                selected_record = await self._record(editor["target"], token)
-                label = editor["target"].record_label(selected_record)
-                editor["selected"] = [token]
-                editor["choices"] = [(token, label)]
-                related.append(
-                    RelatedFilter(editor["relation"].name, editor["target"].schema.parse_key(token))
-                )
-                active.append(
-                    {
-                        "parameter": name,
-                        "value": token,
-                        "label": editor["relation"].label + ": " + label,
-                    }
-                )
-            except NotFound as exc:
-                raise HTTPException(400, "Invalid filter.") from exc
-        if len(related) > 10:
-            filter_errors["__all__"] = "At most 10 relationship filters are supported."
+        (
+            selection,
+            filter_fields,
+            relation_filters,
+            filter_errors,
+            active,
+        ) = await self._list_selection(request, resource, fields)
         if not filter_errors and any(
             not value and name.startswith(("f.", "r."))
             for name, value in request.query_params.items()
@@ -106,15 +72,12 @@ class ListingViews:
                 ]
             )
             return self._redirect(request, f"/models/{resource.slug}/?{params}")
-        query = Query(
+        query = replace(
+            selection,
             offset=0 if cursor_mode else (page - 1) * limit,
             limit=limit,
-            search=search,
-            search_fields=search_fields,
             order_by=order,
             descending=request.query_params.get("direction") == "desc",
-            filters=filters,
-            related=tuple(related),
             columns=resource._projection(
                 [item.name for item in columns if item.name not in deferred]
                 + ([order] if cursor_mode and order else []),
@@ -236,6 +199,7 @@ class ListingViews:
             can_import=permissions["edit"]
             and permissions["view"]
             and self._import_enabled(resource),
+            bulk_all=self._job_enabled(resource),
             inline_endpoint=inline_endpoint,
             display_row=resource._row_formatter(visible, deferred=deferred),
             form_messages=self._form_messages(),
@@ -286,6 +250,56 @@ class ListingViews:
             query_url=query_url,
             permissions=permissions,
         )
+
+    async def _list_selection(self, request, resource, fields):
+        """Share precisely the same search and typed filters with full-selection actions."""
+        visible = {item.name for item in fields}
+        search = request.query_params.get("q", "")[:500]
+        search_fields = resource.options.search_fields
+        if search_fields is None:
+            search_fields = tuple(item.name for item in fields if item.kind == "string")
+        search_fields = tuple(name for name in search_fields if name in visible)
+        filter_fields = list_filters.controls(resource)
+        try:
+            filters, filter_errors, active = list_filters.parse(
+                resource, filter_fields, request.query_params
+            )
+        except ValueError as exc:
+            raise HTTPException(400, "Invalid filter.") from exc
+        relation_filters = await self._list_relation_filters(request, resource)
+        related = []
+        allowed_relations = {"r." + item["relation"].name: item for item in relation_filters}
+        for name, token in request.query_params.items():
+            if not name.startswith("r."):
+                continue
+            if name not in allowed_relations or len(request.query_params.getlist(name)) != 1:
+                raise HTTPException(400, "Invalid filter.")
+            if not token:
+                continue
+            editor = allowed_relations[name]
+            try:
+                selected_record = await self._record(editor["target"], token)
+                label = editor["target"].record_label(selected_record)
+                editor["selected"] = [token]
+                editor["choices"] = [(token, label)]
+                related.append(
+                    RelatedFilter(editor["relation"].name, editor["target"].schema.parse_key(token))
+                )
+                active.append(
+                    {
+                        "parameter": name,
+                        "value": token,
+                        "label": editor["relation"].label + ": " + label,
+                    }
+                )
+            except NotFound as exc:
+                raise HTTPException(400, "Invalid filter.") from exc
+        if len(related) > 10:
+            filter_errors["__all__"] = "At most 10 relationship filters are supported."
+        query = Query(
+            search=search, search_fields=search_fields, filters=filters, related=tuple(related)
+        )
+        return query, filter_fields, relation_filters, filter_errors, active
 
     def _window_shape(self, request):
         return self._fingerprint(

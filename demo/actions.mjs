@@ -1,3 +1,5 @@
+import {canImport} from './imports.mjs';
+
 // Local showcase commands. Python handlers and database transactions run in the ASGI example.
 export function bulkCommands(collection) {
   const commands = [];
@@ -8,15 +10,18 @@ export function bulkCommands(collection) {
   return commands;
 }
 
-export function bulkPanel(collection, {t, e}) {
+export function bulkPanel(collection, {t, e}, selectable = true) {
+  const jobs = collection.bulkAll || canImport(collection) ? `<a class="button secondary icon-button" href="#/jobs/${encodeURIComponent(collection.slug)}" title="${e(t('Background jobs'))}" aria-label="${e(t('Background jobs'))}">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9M3 5h4M3 8.5h2M12 7v5l3 2"/></svg></a>` : '';
   const commands = bulkCommands(collection);
-  if (!commands.length) return '';
-  return `<details class="bulk-panel" data-bulk-panel>
+  if (!selectable || !commands.length) return jobs;
+  return `${jobs}<details class="bulk-panel" data-bulk-panel>
     <summary class="button secondary icon-button" title="${e(t('Bulk actions'))}" aria-label="${e(t('Bulk actions'))}"><svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12M3 6h2M3 12h2M3 18h2"/></svg><span class="bulk-badge" data-bulk-selected aria-hidden="true" hidden></span></summary>
     <form id="bulk-actions" class="bulk-toolbar" data-bulk-form>
-      <label for="bulk-action">${e(t('With selected'))}</label><select id="bulk-action" name="action">${commands.map(action => `<option value="${e(action.slug)}">${e(t(action.label))}</option>`).join('')}</select>
+      <label for="bulk-action">${e(t(collection.bulkAll ? 'Action' : 'With selected'))}</label><select id="bulk-action" name="action">${commands.map(action => `<option value="${e(action.slug)}">${e(t(action.label))}</option>`).join('')}</select>
       <span class="muted" data-bulk-count data-label="${e(t('Selected records: {count}', {count:'{count}'}))}" aria-live="polite">${e(t('Selected records: {count}', {count:0}))}</span>
       <button class="button secondary" type="submit">${e(t('Continue'))}</button>
+      ${collection.bulkAll ? `<button class="button secondary" type="submit" data-bulk-matching>${e(t('All matching records'))}</button>` : ''}
     </form>
   </details>`;
 }

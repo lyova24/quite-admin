@@ -87,7 +87,7 @@ including rows outside the current list filters.
 3. Select the **CSV or XLSX file**, check the options you need and choose **Preview changes**.
    Review the proposed changes, skipped rows and errors. Use **Choose another file**
    to preview a correction.
-4. Choose **Apply changes** and check the results. **Confirmation applies to every
+4. Choose **Apply changes** to start a **Data import** job. **Confirmation applies to every
    ready row on every page, including rows hidden by search or filters.**
 
 | Option | Effect |
@@ -108,10 +108,27 @@ not a foreign key.
 
 ### Review a large import {#import-preview}
 
-For more than 25 rows, preview and results show 25 rows per page. With JavaScript,
-search by row number, key, field or value, filter by result, jump to errors or enter
-a page number. Without JavaScript, the server renders later pages as expandable sections.
+Preview and results show 25 rows per page. With JavaScript, search the preview by
+row number, key, field or value. The final report shows only row numbers and results.
+In both views you can filter by result, jump to errors or enter a page number.
+Without JavaScript, the server renders later pages as expandable sections.
 To apply only part of a file, prepare a smaller file and preview it again.
+
+### Track an import {#import-jobs}
+
+The server prepares the file and preview during the request. After confirmation,
+the worker saves rows in batches of 50. You can close the page and return through
+**Background jobs → Data import** on the same table. Pause, resume or cancel the job
+as needed. Cancellation keeps changes already saved.
+
+When the job finishes, open **Import results**. **Download errors (CSV)** lists the
+original file row numbers and HTTP statuses for failed writes. **Retry failed records**
+retries those writes. Rows rejected during preview need a corrected file. A version
+conflict requires a fresh preview.
+
+If a write is interrupted and its outcome is unknown, the report flags the row
+for manual review. **Retry failed records** skips these rows. Check the database
+before submitting them again.
 
 ### Import orders with customers {#import-related}
 
@@ -188,17 +205,18 @@ permission for new related records and access to the configured fields.
 With the default mount, `GET /admin/models/{slug}/actions/import` opens the form.
 Append `?template=csv` or `?template=xlsx` to download a template. The form sends
 the file and then the confirmation in separate CSRF-protected `POST` requests to
-the same path.
+the same path. A successful confirmation redirects to the job with HTTP 303.
 
-Preview uses the field parsers and any configured `create_schema` or `update_schema`.
-The server signs the options and reviewed changes for up to 15 minutes in the same
-session. Applying rechecks permissions, validation and record versions. Conflicts
-require a fresh preview.
+Preview uses field parsers and any configured `create_schema` or `update_schema`.
+Each signed confirmation covers the reviewed options and rows, is valid for up to
+15 minutes in the same session and works once. Reusing it returns HTTP 400.
 
-A confirmation that creates records is single-use. Reusing it returns HTTP 400.
-Use a shared [AdminStore](storage.md) across workers. Replay protection stores only
-a one-time identifier until expiry, without cell values.
+Imports use the [background worker](extensions.md#running-workers) with the default
+asyncio task or an external `job_executor`. Neither `bulk_all` nor `WindowAdapter` is
+required. Protect [temporary import data](storage.md#import-job-storage) in the shared
+`AdminStore`.
 
-Each accepted row is saved separately with the usual hooks, services and activity
-settings. A failure leaves other successful changes in place. Custom [update handlers](extensions.md)
+The worker rechecks permissions, validation and record versions before saving each
+row separately with the usual hooks, services and activity settings. A failure leaves
+other successful changes in place. Custom [update handlers](extensions.md)
 must support partial edits and enforce the supplied write guard inside their transaction.

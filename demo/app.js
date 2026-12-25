@@ -1,5 +1,6 @@
 import {readSheet} from './spreadsheets.mjs';
-import {applyImport, canImport, importPage, importRow, previewImport} from './imports.mjs';
+import {canImport, importPage, importRow, previewImport} from './imports.mjs';
+import {advanceJob, controlJob, errorReport, jobsPage, prepareJob, startImportJob, startJob} from './jobs.mjs';
 import { Store } from "./store.mjs";
 import { activityPage } from "./activity.mjs";
 import { inlineDialog, listCell, csv, exportColumns, matchingRows, listWindow } from "./listing.mjs";
@@ -24,12 +25,14 @@ const write = (kind, key, value) => {
 };
 let signedIn = read("sessionStorage", "quite-admin-demo-login") === "true";
 const storageKey = `quite-admin-browser-demo-${seed.version}`;
-let store;
+let store, savedSnapshot = read("localStorage", storageKey);
 let pendingBulk = null, bulkResults = null;
 let importPreview = null;
+let pendingJob = null, jobTimer;
 try {
-  store = new Store(seed, JSON.parse(read("localStorage", storageKey)));
+  store = new Store(seed, JSON.parse(savedSnapshot));
 } catch {
+  savedSnapshot = null;
   store = new Store(seed);
 }
 const requestedLanguage = new URLSearchParams(location.search).get("lang");
@@ -38,6 +41,11 @@ const language = ["en", "ru"].includes(requestedLanguage) ? requestedLanguage
   : ["en", "ru"].includes(savedLanguage) ? savedLanguage
   : navigator.language.toLowerCase().startsWith("ru") ? "ru" : "en";
 const extra = {
+  "This permanently deletes the matching records from your demo.": "Все подходящие записи будут удалены из вашей копии демо без возможности восстановления.",
+  "The browser could not save the job. Free some browser storage and choose the file again.": "Браузер не смог сохранить задачу. Освободите место в хранилище браузера и выберите файл ещё раз.",
+  "The browser could not save the job. Free some browser storage and try again.": "Браузер не смог сохранить задачу. Освободите место в хранилище браузера и попробуйте ещё раз.",
+  "The browser could not save the last batch. Free some browser storage and resume the job.": "Браузер не смог сохранить последнюю порцию записей. Освободите место в хранилище браузера и продолжите задачу.",
+  "Keep a signed-in demo tab open to run jobs in this browser.": "Для выполнения задач оставьте открытой вкладку демо после входа.",
   "Catalog": "Каталог", "Sales": "Продажи", "Workspace": "Рабочее пространство",
   "CSV download": "Скачать CSV",
   "Naive local time; microseconds are preserved.": "Время без часового пояса; микросекунды сохраняются.",
@@ -70,8 +78,17 @@ const e = (value) =>
   );
 const href = (slug, key = "", suffix = "") =>
   `#/models/${encodeURIComponent(slug)}/${key ? encodeURIComponent(key) + suffix : ""}`;
-const persist = () =>
-  write("localStorage", storageKey, JSON.stringify(store.snapshot()));
+function persist() {
+  const snapshot = JSON.stringify(store.snapshot());
+  try {
+    localStorage.setItem(storageKey, snapshot);
+  } catch {
+    savedSnapshot = null;
+    return false;
+  }
+  savedSnapshot = snapshot;
+  return true;
+}
 const button = (path, text, cls = "secondary") =>
   `<a class="button ${cls}" href="${e(path)}">${e(t(text))}</a>`;
 // These controls are serialized, so construct them outside the live document.
@@ -142,6 +159,7 @@ function demoFilters(slug, query, queryUrl) {
   const messages = seed.filterMessages[language];
   const clear = Object.fromEntries([...query.keys()].filter((name) => name === "q" || name.startsWith("f.") || name.startsWith("r.")).map((name) => [name,null]));
   return {
+    labels: active.map(item => item.label),
     attributes: `data-filter-builder data-fields="${e(JSON.stringify(fields))}" data-conditions="${e(JSON.stringify(active))}" data-messages="${e(JSON.stringify(messages))}"`,
     add: `<button class="button secondary filter-add" type="button" data-filter-add hidden>+ ${e(t("Add filter"))}</button>`,
     panel: '<fieldset class="filter-fallback" data-filter-fallback></fieldset>',
@@ -168,7 +186,7 @@ function listing(slug, query) {
   const columns = exportColumns(c, store);
   const importLink = canImport(c) ? `<a class="button secondary icon-button" href="#/import/${encodeURIComponent(slug)}${query.size ? '?' + e(query) : ''}" title="${e(t('Import data'))}" aria-label="${e(t('Import data'))}">${seed.importIcon}</a>` : '';
   return `<div class="page-heading list-heading"><div class="heading-with-count"><h1>${e(c.label)}</h1>${seed.tablePins[language][slug]}<span class="record-count">${e(cursor?t("{count} on this page",{count:rows.length}):records(total))}</span></div></div>
-  ${inlineDialog(t,e)}<section class="record-list"><div class="list-tools"><form id="demo-search" class="list-query-form" ${filters.attributes}><div class="toolbar list-toolbar"><div class="search-form" role="search"><input name="q" aria-label="${e(t("Search records"))}" placeholder="${e(t("Search records…"))}" value="${e(search)}"></div>${filters.add}</div>${filters.panel}</form><div class="list-actions">${importLink}<details class="export-panel"><summary class="button secondary" aria-label="${e(t('Export data'))}">↓ CSV</summary><form id="demo-export" class="export-form"><p class="field-help">${e(t('Exports all matching records using the current search, filters and sorting. Apply filters before exporting.'))}</p><fieldset><legend>${e(t('Columns'))}</legend><div class="export-columns">${columns.map(field=>`<label class="checkbox-label"><input type="checkbox" name="columns" value="${e(field.name)}" ${c.columns.includes(field.name)?'checked':''}> ${e(field.label)}</label>`).join('')}</div></fieldset><button class="button secondary" type="submit">${e(t('CSV download'))}</button></form></details>${selectable ? bulkPanel(c,{t,e}) : ""}${c.canCreate !== false ? button(href(slug, "new"), "+ " + t("Create record"), "primary list-create") : ""}</div></div>${filters.active}
+  ${inlineDialog(t,e)}<section class="record-list"><div class="list-tools"><form id="demo-search" class="list-query-form" ${filters.attributes}><div class="toolbar list-toolbar"><div class="search-form" role="search"><input name="q" aria-label="${e(t("Search records"))}" placeholder="${e(t("Search records…"))}" value="${e(search)}"></div>${filters.add}</div>${filters.panel}</form><div class="list-actions">${importLink}<details class="export-panel"><summary class="button secondary" aria-label="${e(t('Export data'))}">↓ CSV</summary><form id="demo-export" class="export-form"><p class="field-help">${e(t('Exports all matching records using the current search, filters and sorting. Apply filters before exporting.'))}</p><fieldset><legend>${e(t('Columns'))}</legend><div class="export-columns">${columns.map(field=>`<label class="checkbox-label"><input type="checkbox" name="columns" value="${e(field.name)}" ${c.columns.includes(field.name)?'checked':''}> ${e(field.label)}</label>`).join('')}</div></fieldset><button class="button secondary" type="submit">${e(t('CSV download'))}</button></form></details>${bulkPanel(c,{t,e},selectable)}${c.canCreate !== false ? button(href(slug, "new"), "+ " + t("Create record"), "primary list-create") : ""}</div></div>${filters.active}
   ${search ? `<div class="active-filters"><span class="filter-chip">${e(t("Search"))}: ${e(search)}</span><a class="link-button" href="${e(queryUrl({ q: "", page: 1 }))}">${e(t("Clear"))}</a></div>` : ""}
   <div class="table-scroll list-table-scroll"><table aria-label="${e(c.label)}"><thead><tr>${selectable ? `<th class="selection-col" scope="col"><input type="checkbox" data-bulk-all disabled aria-label="${e(t("Select all records on this page"))}"></th>` : ""}${c.columns.map((name) => {
     const field = c.fields.find((field) => field.name === name), active = sort.name === name;
@@ -276,7 +294,11 @@ function shell(content, slug, key) {
 
 function restoreLatest() {
   const saved = read("localStorage", storageKey);
-  if (saved) store = new Store(seed, JSON.parse(saved));
+  // Avoid rebuilding thousands of records on each batch in the same tab.
+  if (saved && saved !== savedSnapshot) {
+    store = new Store(seed, JSON.parse(saved));
+    savedSnapshot = saved;
+  }
 }
 async function withStoreLock(work) {
   const transaction = () => { restoreLatest(); return work(); };
@@ -382,6 +404,114 @@ function setupPickers(scope, slug) {
   window.QuiteAdmin.initRelationPickers();
 }
 
+function downloadCSV(content, filename) {
+  const blob = new Blob([content], {type:'text/csv;charset=utf-8'});
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function jobView(slug, view) {
+  return jobsPage({store, slug, view, pending:pendingJob, t, e, href});
+}
+function refreshJobs() {
+  const root = document.querySelector('[data-demo-jobs]');
+  if (!root || root.dataset.view === 'confirm') return;
+  const command = document.activeElement?.dataset.jobCommand;
+  const link = root.contains(document.activeElement) && document.activeElement.href;
+  const {slug, view} = root.dataset;
+  root.innerHTML = jobView(slug, view).html;
+  if (command) {
+    const buttons = [...root.querySelectorAll('[data-job-command]')];
+    const target = buttons.find(button => button.dataset.jobCommand === command) || buttons[0] || root.querySelector('a');
+    target?.focus({preventScroll:true});
+  } else if (link) {
+    [...root.querySelectorAll('a')].find(item => item.href === link)?.focus({preventScroll:true});
+  }
+}
+function showJobError(message) {
+  const content = document.querySelector('.content');
+  if (!content) return;
+  content.querySelector('[data-job-alert]')?.remove();
+  const alert = document.createElement('p');
+  alert.dataset.jobAlert = '';
+  alert.className = 'alert';
+  alert.setAttribute('role','alert');
+  alert.textContent = t(message);
+  content.prepend(alert);
+  alert.scrollIntoView({block:'nearest'});
+}
+
+// A single storage write commits record changes, activity and the queue cursor.
+// A failed write must never make the next tick replay a partially applied batch.
+async function updateJobs(work, operation = 'control') {
+  return withStoreLock(() => {
+    if (!signedIn) return;
+    const before = savedSnapshot ?? JSON.stringify(store.snapshot());
+    let message = 'The background job could not start.';
+    try {
+      const result = work();
+      if (!result) return;
+      if (persist()) return result;
+      message = {
+        batch:'The browser could not save the last batch. Free some browser storage and resume the job.',
+        import:'The browser could not save the job. Free some browser storage and choose the file again.',
+        control:'The browser could not save the job. Free some browser storage and try again.',
+      }[operation];
+    } catch (error) {
+      if (error.message === 'Preview expired or invalid. Upload the file again.') message = error.message;
+    }
+    store = new Store(seed, JSON.parse(before));
+    if (operation === 'batch') {
+      for (const job of store.jobs) if (job.status === 'running') job.status = 'stopped';
+      // Even if storage is now blocked entirely, don't keep retrying in this tab.
+      if (!persist()) savedSnapshot = before;
+    }
+    showJobError(message);
+  });
+}
+function scheduleJobs() {
+  const active = store.jobs.filter(job => job.status === 'running');
+  if (!signedIn || jobTimer || !active.length) return;
+  jobTimer = setTimeout(async () => {
+    await updateJobs(() => {
+      const running = store.jobs.filter(job => job.status === 'running');
+      if (!running.length) return;
+      for (const job of running) advanceJob(store, job);
+      return true;
+    }, 'batch');
+    jobTimer = null;
+    refreshJobs();
+    scheduleJobs();
+  }, active.some(job => job.kind === 'import') ? 100 : 850);
+}
+async function jobCommand(event) {
+  const button = event.target.closest('[data-job-command]');
+  if (!button || button.disabled) return;
+  const command = button.dataset.jobCommand;
+  const {slug, view} = event.currentTarget.dataset;
+  if (command === 'download') {
+    const job = store.jobs.find(item => item.id === view && item.slug === slug);
+    if (job) downloadCSV(errorReport(job), slug + '-errors.csv');
+    return;
+  }
+  button.disabled = true;
+  document.querySelector('[data-job-alert]')?.remove();
+  const result = await updateJobs(() => {
+    if (command === 'start' && pendingJob?.slug === slug) return startJob(store, pendingJob);
+    const job = store.jobs.find(item => item.id === view && item.slug === slug);
+    if (job) controlJob(job, command);
+    return job;
+  });
+  if (result && command === 'start') {
+    pendingJob = null;
+    location.hash = '#/jobs/' + encodeURIComponent(slug) + '/' + result.id;
+  }
+  button.disabled = false;
+  scheduleJobs();
+  refreshJobs();
+}
 async function inlineRequest(endpoint, options = {}) {
   const params = new URL(endpoint, location.href).searchParams;
   const slug = params.get("slug"), key = params.get("key"), name = params.get("field");
@@ -428,7 +558,11 @@ function trackRoute() {
   try {
     const [path] = location.hash.slice(1).split('?'), parts=path.split('/').filter(Boolean).map(decodeURIComponent);
     if(parts[0]!=='models'||parts[2]==='new'||parts[3])return;
-    restoreLatest();store.log(parts[1],parts[2]?'view':'list',parts[2]||null);persist();
+    restoreLatest();
+    withStoreLock(() => {
+      store.log(parts[1],parts[2]?'view':'list',parts[2]||null);
+      persist();
+    });
   } catch { /* Invalid hash routes have no record event. */ }
 }
 
@@ -450,9 +584,10 @@ function render() {
         }
       }),
     query = new URLSearchParams(route[1] || "");
+  if (parts[0] !== 'jobs' || parts[2] !== 'confirm') pendingJob = null;
   document.body.classList.toggle("listing-page",loggedIn&&parts[0]==="models"&&!parts[2]);
   document.body.classList.toggle("schema-page",loggedIn&&parts[0]==="schema");
-  let slug, key, content, section = t("Home");
+  let slug, key, content, report, section = t("Home");
   if (!loggedIn || parts[0] !== "import" || importPreview?.route !== location.hash) importPreview = null;
   try {
     if (!loggedIn) {
@@ -461,10 +596,28 @@ function render() {
     } else if (parts[0] === "import") {
       slug = parts[1];
       const collection = store.collection(slug);
-      const heading = t(!importPreview ? 'Import data' : importPreview.applied ? 'Import results' : 'Preview changes');
+      const heading = t(importPreview ? 'Preview changes' : 'Import data');
       const back = href(slug) + (query.size ? '?' + query : '');
       section = heading + " · " + collection.label;
       content = shell(importPage(collection, importPreview, {t,e,heading,back,form:seed.importForms[language][slug]}), slug);
+    } else if (parts[0] === "jobs") {
+      restoreLatest();
+      slug = parts[1];
+      const view = parts[2] || '';
+      const collection = store.collection(slug);
+      const job = parts[3] === 'results' && store.jobs.find(item =>
+        item.id === view && item.slug === slug && item.kind === 'import' && item.status === 'completed');
+      if (job) {
+        const heading = t('Import results');
+        section = heading + ' · ' + collection.label;
+        report = {rows:job.results, related:job.related, applied:true, query:job.query};
+        const back = href(slug) + (job.query ? '?' + job.query : '');
+        content = shell(importPage(collection, report, {t,e,heading,back}), slug);
+      } else {
+        const page = jobView(slug, view);
+        section = page.title + ' · ' + collection.label;
+        content = shell(`<div data-demo-jobs data-slug="${e(slug)}" data-view="${e(view)}">${page.html}</div>`, slug);
+      }
     } else if (parts[0] === "bulk") {
       slug = parts[1];
       section = t(bulkResults && pendingBulk?.slug === slug ? "Bulk action results" : "Confirm bulk action")
@@ -527,14 +680,14 @@ function render() {
   }
   window.quiteAdminTour.init(document);
   if (!loggedIn) {
-    document.querySelector("#demo-login").onsubmit = (event) => {
+    document.querySelector("#demo-login").onsubmit = async (event) => {
       event.preventDefault();
       const data = new FormData(event.target);
       if (
         data.get("username") === "admin" &&
         data.get("password") === "admin"
       ) {
-        store.log("","login"); persist();
+        await withStoreLock(() => { store.log("","login"); persist(); });
         signedIn = true;
         write("sessionStorage", "quite-admin-demo-login", "true");
         render();
@@ -545,9 +698,12 @@ function render() {
     };
     return;
   }
-  document.querySelector("#demo-logout").onclick = () => {
-    store.log("","logout"); persist();
+  scheduleJobs();
+  document.querySelector('[data-demo-jobs]')?.addEventListener('click', jobCommand);
+  document.querySelector("#demo-logout").onclick = async () => {
+    pendingJob = null;
     signedIn = false;
+    await withStoreLock(() => { store.log("","logout"); persist(); });
     write("sessionStorage", "quite-admin-demo-login", "false");
     render();
   };
@@ -579,6 +735,14 @@ function render() {
   if (bulk) bulk.onsubmit = event => {
     event.preventDefault();
     const data = new FormData(bulk), keys = [...new Set(data.getAll('keys'))];
+    if (event.submitter?.matches('[data-bulk-matching]')) {
+      pendingJob = prepareJob(store, slug, data.get('action'), query);
+      if (!pendingJob.total) return render();
+      pendingJob.criteria = demoFilters(slug, query, () => '').labels;
+      if (query.get('q')) pendingJob.criteria.unshift(t('Search') + ' · ' + query.get('q'));
+      location.hash = '#/jobs/' + encodeURIComponent(slug) + '/confirm';
+      return;
+    }
     if (!keys.length || keys.length > 100) return;
     const command = bulkCommands(store.collection(slug)).find(action => action.slug === data.get('action'));
     if (!command) return;
@@ -610,8 +774,9 @@ function render() {
     }
   };
   const browser = document.querySelector('[data-import-browser]');
-  if (browser && importPreview) {
-    const rows = importPreview.rows.map(row => importRow(row, slug, t, importPreview.applied));
+  const sheet = report || importPreview;
+  if (browser && sheet) {
+    const rows = sheet.rows.map(row => importRow(row, slug, t, sheet.applied));
     window.QuiteAdmin.mountImport(browser, rows, seed.importMessages[language]);
   }
   const upload = document.querySelector('.import-form');
@@ -661,17 +826,29 @@ function render() {
   const apply = document.querySelector('#demo-import-apply');
   if (apply) apply.onsubmit = async event => {
     event.preventDefault();
-    apply.querySelector('[type=submit]').disabled = true;
+    const submit = apply.querySelector('[type=submit]');
+    if (submit.disabled) return;
+    submit.disabled = true;
     const pending = importPreview;
-    await withStoreLock(() => {
+    const job = await updateJobs(() => {
       if (!apply.isConnected || pending !== importPreview) return;
-      importPreview = {...pending, applied:true, rows:applyImport(store, slug, pending.rows)};
-      persist();
-      render();
-    });
+      return startImportJob(store, slug, pending.rows, query);
+    }, 'import');
+    if (job) {
+      importPreview = null;
+      location.hash = '#/jobs/' + encodeURIComponent(slug) + '/' + job.id;
+    }
   };
   const again = document.querySelector('#demo-import-again');
-  if (again) again.onclick = () => { importPreview = null; render(); document.querySelector('#import-file').focus(); };
+  if (again) again.onclick = () => {
+    if (report) {
+      location.hash = '#/import/' + encodeURIComponent(slug) + (report.query ? '?' + report.query : '');
+      return;
+    }
+    importPreview = null;
+    render();
+    document.querySelector('#import-file').focus();
+  };
   const exportForm = document.querySelector("#demo-export");
   if(exportForm) exportForm.onsubmit = async event => {
     event.preventDefault();
@@ -684,9 +861,7 @@ function render() {
       store.log(slug,"export");persist();
       return content;
     });
-    const blob = new Blob([content],{type:"text/csv;charset=utf-8"});
-    const url = URL.createObjectURL(blob), link = document.createElement("a");
-    link.href=url;link.download=slug+".csv";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    downloadCSV(content, slug + '.csv');
   };
   const form = document.querySelector("#demo-record");
   if (form) setupRecordForm(form, slug, key, saved => {
@@ -710,6 +885,11 @@ function render() {
       }
     };
 }
+window.addEventListener("storage", event => {
+  if (!signedIn || event.key !== storageKey || !document.querySelector('[data-demo-jobs]')) return;
+  restoreLatest();
+  refreshJobs();
+});
 window.addEventListener("hashchange", () => {
   window.scrollTo(0, 0);
   render();

@@ -27,10 +27,10 @@
       row.dataset.row = number;
       const position = element('td', 'record-id', number);
       position.dataset.label = headers[0];
-      const key = element('td', '', label === '' || label == null ? '—' : label);
-      key.dataset.label = headers[1];
-      row.append(position, key);
+      row.append(position);
       if (!applied) {
+        const key = element('td', '', label === '' || label == null ? '—' : label);
+        key.dataset.label = headers[1];
         const changes = element('td');
         for (const [field, before, after] of diff) {
           const line = element('div', 'import-diff');
@@ -44,7 +44,7 @@
           changes.append(line);
         }
         if (!diff.length) changes.textContent = '—';
-        row.append(changes);
+        row.append(key, changes);
       }
       const ready = ['create', 'update', 'saved'].includes(status);
       const style = status === 'error' ? 'field-error' : ready ? 'import-ready' : 'muted';
@@ -66,9 +66,10 @@
     }
 
     const toolbar = element('div', 'import-toolbar');
-    const search = control('input', 'search', messages.search);
+    const searchLabel = applied ? messages.searchApplied : messages.search;
+    const search = control('input', 'search', searchLabel);
     search.type = 'search';
-    search.placeholder = messages.search;
+    search.placeholder = searchLabel;
     search.autocomplete = 'off';
     const status = control('select', 'status', messages.status);
     const errors = control('button', 'errors', messages.errorsOnly);
@@ -76,7 +77,8 @@
     // Index once. Separators keep matches inside a single field or value.
     const index = rows.map(([number, label, kind, message, diff]) => {
       counts[kind] = (counts[kind] || 0) + 1;
-      return [number, label, message, ...diff.flat()].join('\n').toLowerCase();
+      const fields = applied ? [number, message] : [number, label, message, ...diff.flat()];
+      return fields.join('\n').toLowerCase();
     });
     for (const kind of ['all', 'error', 'create', 'update', 'saved', 'skipped', 'unchanged']) {
       if (kind === 'all' || counts[kind]) {

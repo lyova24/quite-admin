@@ -132,6 +132,25 @@ class BulkViews:
                 400, "The bulk confirmation expired or is invalid. Select records again."
             ) from exc
 
+    async def _apply_bulk_record(self, request, resource, name, action, record, token, revision):
+        if not hmac.compare_digest(revision, self._bulk_revision(resource, record)):
+            raise Conflict("The record changed. Select it again before performing this action.")
+        key = resource.schema.parse_key(token)
+        await self._perform_write(
+            request,
+            resource,
+            name,
+            record,
+            {},
+            {},
+            key,
+            lambda key=key, action=action: (
+                resource.adapter.delete(resource.model, key)
+                if name == "delete"
+                else action.handler(current_operation())
+            ),
+        )
+
     async def _bulk_execute(self, request, resource, data):
         name = data["action"]
         results = []
@@ -148,24 +167,8 @@ class BulkViews:
                     action = await self._bulk_permission(request, resource, name)
                     record = await self._record(resource, token)
                     label = resource.record_label(record)
-                    if not hmac.compare_digest(revision, self._bulk_revision(resource, record)):
-                        raise Conflict(
-                            "The record changed. Select it again before performing this action."
-                        )
-                    key = resource.schema.parse_key(token)
-                    await self._perform_write(
-                        request,
-                        resource,
-                        name,
-                        record,
-                        {},
-                        {},
-                        key,
-                        lambda key=key, action=action: (
-                            resource.adapter.delete(resource.model, key)
-                            if name == "delete"
-                            else action.handler(current_operation())
-                        ),
+                    await self._apply_bulk_record(
+                        request, resource, name, action, record, token, revision
                     )
                     results.append(
                         {"label": label, "success": True, "message": self.gettext("Success")}

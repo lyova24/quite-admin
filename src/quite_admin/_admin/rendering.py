@@ -195,6 +195,12 @@ class Rendering:
                 )
             if context.get("creating"):
                 items.append({"label": self.gettext("Create record"), "url": None})
+            elif template == "quite_admin/jobs.html":
+                items.append({"label": self.gettext("Background jobs"), "url": context["jobs_url"]})
+                if context.get("job"):
+                    items.append({"label": self.gettext("Background job"), "url": None})
+                elif context.get("confirmation"):
+                    items.append({"label": self.gettext("Confirm background job"), "url": None})
             elif template == "quite_admin/delete.html":
                 items.append({"label": self.gettext("Delete record"), "url": None})
             elif template == "quite_admin/import.html":

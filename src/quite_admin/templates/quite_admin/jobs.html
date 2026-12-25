@@ -1,0 +1,108 @@
+{% extends "quite_admin/base.html" %}
+{% from "quite_admin/_ui.html" import csrf_input, empty_state with context %}
+{% set heading = t('Confirm background job') if confirmation else t('Background job') if job else t('Background jobs') %}
+{% set states = {
+  'preparing': t('Preparing selection'), 'running': t('Running'), 'paused': t('Paused'),
+  'completed': t('Completed'), 'cancelled': t('Cancelled'), 'stopped': t('Interrupted'),
+  'changed': t('Selection changed'), 'pause': t('Pausing'), 'cancel': t('Cancelling')
+} %}
+{% set commands = {'pause': t('Pause'), 'resume': t('Resume'), 'cancel': t('Cancel job'), 'retry': t('Retry failed records')} %}
+{% block title %}{{ heading }} · {{ resource.label }} · {{ title }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">← {{ resource.label }}</a>
+<div class="page-heading job-heading">
+  <h1>{{ heading }}</h1>
+  {% if job %}<a class="button secondary" href="{{ jobs_url }}">{{ t('Background jobs') }}</a>{% endif %}
+</div>
+
+{% if confirmation %}
+<section class="panel job-panel">
+  <h2>{{ t('Delete all matching records') if deleting else bulk_label }}</h2>
+  <p class="job-target">{{ t('Matching records: {count}', count=total) }}</p>
+  {% if criteria %}
+  <div class="job-criteria" role="group" aria-label="{{ t('Active filters') }}">
+    {% for condition in criteria %}<span class="filter-chip">{{ condition }}</span>{% endfor %}
+  </div>
+  <p>{{ t('The job includes all matching records across all pages, regardless of which boxes are checked.') }}</p>
+  {% else %}
+  <p class="job-warning">{{ t('No filters are applied. This action affects the entire table.') }}</p>
+  {% endif %}
+  {% if deleting %}<p class="job-warning">{{ t('Deletion is permanent. Database cascade rules also apply.') }}</p>{% endif %}
+  <p class="muted">{{ t('Each record is processed separately. Cancelling the job keeps changes already saved.') }}</p>
+  <form method="post" class="button-group job-controls">
+    {{ csrf_input() }}<input type="hidden" name="__confirmation" value="{{ confirmation }}">
+    <a class="button secondary" href="{{ back_url }}">{{ t('Cancel') }}</a>
+    <button class="button {{ 'danger' if deleting else 'primary' }}" type="submit">{{ t('Start job') }}</button>
+  </form>
+</section>
+{% elif job %}
+{% set preparing = job.status == 'preparing' or job.prepared < job.total %}
+{% set processed = job.succeeded + job.failed %}
+{% set progress = job.prepared if preparing else processed %}
+<section class="panel job-panel" data-job="{{ job.url }}"{% if job.status in ('running', 'preparing') %} data-job-active{% endif %}>
+  <h2>{{ job.label }} <span class="record-id">#{{ job.id[:8] }}</span></h2>
+  <div class="job-target" role="status">
+    <strong>{{ states[job.pending or job.status] }}</strong>
+    <span>{{ t('Prepared') if preparing else t('Processed') }} {{ progress }} / {{ job.total }}</span>
+  </div>
+  <div class="job-details">
+    <progress class="job-progress" aria-label="{{ t('Prepared') if preparing else t('Processed') }}" value="{{ progress }}" max="{{ job.total or 1 }}"></progress>
+    <dl class="job-stats">
+      <div><dt>{{ t('Succeeded') }}</dt><dd>{{ job.succeeded }}</dd></div>
+      <div><dt>{{ t('Failed') }}</dt><dd>{{ job.failed }}</dd></div>
+      <div><dt>{{ t('Remaining') }}</dt><dd>{{ job.total - processed }}</dd></div>
+    </dl>
+    {% if job.status == 'stopped' and job.is_import %}
+    <p class="job-warning">{{ t('The import was interrupted. Resume to process the remaining rows.') }}</p>
+    {% elif job.status == 'stopped' %}
+    <p class="job-warning">{{ t('The job was interrupted. Resuming may repeat the last batch. Check the saved changes first.') }}</p>
+    {% elif job.status == 'changed' %}
+    <p class="job-warning">{{ t('The matching records changed. No changes were saved. Review the selection and start again.') }}</p>
+    {% elif job.status in ('running', 'preparing') %}
+    <p class="muted">{{ t('You can leave this page and check progress under Background jobs.') }}</p>
+    {% endif %}
+    {% if job.is_import and job.uncertain %}
+    <p class="job-warning">{{ t('Rows with an unknown outcome ({count}) will not be retried. Check these records before importing them again.', count=job.uncertain) }}</p>
+    {% endif %}
+  </div>
+  <form method="post" action="{{ job.url }}" class="button-group job-controls">
+    {{ csrf_input() }}
+    {% if job.is_import and job.status == 'completed' %}<a class="button primary" href="{{ job.url }}/results">{{ t('Import results') }}</a>{% endif %}
+    {% for command in job.controls %}
+    <button class="button {{ 'danger-outline' if command == 'cancel' else 'secondary' }}" type="submit" name="command" value="{{ command }}">{{ commands[command] }}</button>
+    {% endfor %}
+    {% if job.status == 'completed' and job.failed %}<a class="button secondary" href="{{ job.url }}/errors.csv" download>{{ t('Download errors (CSV)') }}</a>{% endif %}
+    <a class="button secondary" href="{{ job.url }}" data-job-refresh>{{ t('Refresh') }}</a>
+  </form>
+</section>
+<p class="field-error" role="alert" data-job-error hidden>{{ t('Could not update progress. Refresh the page to try again.') }}</p>
+{% elif jobs %}
+<div class="table-scroll job-history">
+  <table aria-label="{{ heading }}">
+    <thead><tr>
+      <th scope="col">{{ t('Action') }}</th><th scope="col">{{ t('Status') }}</th>
+      <th scope="col" class="numeric">{{ t('Processed') }}</th><th scope="col" class="numeric">{{ t('Failed') }}</th>
+      <th scope="col">{{ t('Time (UTC)') }}</th>
+    </tr></thead>
+    <tbody>
+      {% for item in jobs %}
+      <tr>
+        <td><a href="{{ item.url }}">{{ item.label }} <span class="record-id">#{{ item.id[-8:] }}</span></a></td>
+        <td>{{ states[item.pending or item.status] }}</td>
+        <td class="numeric">{{ item.succeeded + item.failed }} / {{ item.total }}</td>
+        <td class="numeric">{{ item.failed }}</td>
+        <td><time datetime="{{ item.created }}">{{ item.created[:19]|replace('T', ' ') }}</time></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% elif next_url %}
+{{ empty_state('No jobs to display on this page') }}
+{% else %}
+{% call empty_state('No background jobs yet', 'Choose All matching records in the bulk actions menu to start a job.' if bulk_all else '') %}
+  {% if can_import %}<a class="button secondary" href="{{ url('/models/' ~ resource.slug ~ '/actions/import') }}">{{ t('Import data') }}</a>{% endif %}
+{% endcall %}
+{% endif %}
+{% if next_url %}<div class="pagination"><a class="button secondary small" href="{{ next_url }}">{{ t('Next') }} →</a></div>{% endif %}
+{% endblock %}

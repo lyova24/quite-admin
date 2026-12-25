@@ -112,14 +112,14 @@ export function previewOrders(store, records, options = {}) {
   });
 }
 
-export function saveOrder(store, row, customerKey) {
+export function saveOrder(store, row, plan) {
   if (Object.keys(row.values).some(field => !store.collection('orders').importFields.includes(field)))
     throw new Error('This field is not writable.');
   const selections = {};
   if (row.creating) {
-    if (row.customer.key && JSON.stringify(store.record('customers', customerKey).values) !== row.customer.revision)
+    if (plan.key && JSON.stringify(store.record('customers', plan.key).values) !== plan.revision)
       throw new Error('Record changed since preview');
-    selections.customer = [customerKey || store.save('customers', null, row.customer.values, {})];
+    selections.customer = [plan.key || store.save('customers', null, plan.values, {})];
   }
   return store.save('orders', row.key, row.values, selections, row.revision);
 }

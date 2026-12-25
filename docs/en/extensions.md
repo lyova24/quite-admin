@@ -171,7 +171,7 @@ Try this action in the [local FastAPI/Litestar example](quickstart.md#run-the-sa
 open Products, select two active products, choose **Deactivate products**, continue and
 confirm. Both Active values become false and the result reports two successes. The handler
 lives in [examples/common.py](https://github.com/lyova24/quite-admin/blob/master/examples/common.py).
-The standalone browser demo does not execute Python handlers or bulk actions.
+The [browser demo](browser-demo.md) simulates bulk actions locally without Python handlers.
 
 To share a handler between a record-page button and the list, keep using `actions`
 with `bulk=True`:
@@ -204,11 +204,94 @@ expires after 15 minutes. CSRF is required for both steps. A fingerprint detects
 record changes since confirmation before dispatching each command; this is not an
 atomic compare-and-delete or a replacement for a handler's transaction/locking.
 Handlers own the same transaction and idempotency responsibilities as single-record
-actions. Commands run sequentially in the request, at most 100 records; background
-jobs and cross-page selection are not implied.
+actions. For checked rows, commands run sequentially within the request for up to
+100 records.
 
 The result reports success or failure for each record. Failed records do not stop
 the remaining selection; committed successes remain saved. There is no transaction
 covering the whole batch. Each operation has its own activity event according to
 `history_level`; failures require `"audit"` or `"all"`. Unexpected errors expose a
 generic message, while logs contain only the exception type and command metadata.
+
+## Background jobs for all matching records {#background-jobs}
+
+To process a filtered table across pages, enable `bulk_all=True` on that table.
+The default is `False`. Use a window-capable adapter whose `list_window`,
+`list` and `get` methods enforce the same access rules. The built-in adapters
+support keyset reads even when the list uses numbered pages.
+
+The [local example](quickstart.md#run-the-sample-application) enables this option
+for Products. To allow just deactivation across pages in your own application,
+reuse the handler above and disable bulk deletion.
+
+```python
+admin.register(Product, adapter=adapter, options=ModelOptions(
+    bulk_all=True,
+    bulk_delete=False,
+    bulk_actions=(RecordAction("deactivate", "Deactivate products", deactivate_product),),
+))
+```
+
+1. In Products, filter Active to True. Under **Bulk actions**, choose
+   **Deactivate products** and **All matching records**. This uses the applied search,
+   field and relationship filters across pages. Checkboxes, sort order and page size
+   have no effect. Without filters, the action targets the entire table.
+2. Check the criteria and the exact count, then choose **Start job**. Counting can
+   take time even on lists with totals disabled. The signed, single-use confirmation
+   expires after 15 minutes. Both steps require CSRF.
+3. You can leave the page. Return through **Background jobs** on the same table
+   to check your own progress, pause, resume or cancel. Controls take effect between
+   batches. Cancellation keeps committed changes. Successfully processed products
+   leave the Active filter.
+4. For a completed job with failures, download a CSV with the row number in the
+   prepared selection (starting at 1 in primary-key order) and the HTTP status code.
+   **Retry failed records** retries only those rows with the original fingerprints.
+   Review conflicting rows separately before starting a fresh job.
+
+After confirmation the worker reads batches of 50 in primary-key order and stores
+keys and revision fingerprints before applying the first command. A mismatch with
+the confirmed count stops preparation without writes. The worker builds the selection after confirmation.
+Concurrent substitutions with the same count can change
+which keys are prepared. After preparation, new matches are excluded. A changed
+record fails its fingerprint check before dispatch. Handlers are responsible for
+transactional checks, including relationship rules that must still hold at write time.
+
+### Running workers
+
+Filtered bulk actions and [confirmed file imports](exports.md#import-jobs) use the
+same worker. Imports already have a list of reviewed rows and need neither
+`bulk_all` nor `WindowAdapter`.
+
+By default the admin starts an asyncio task in the application process. For an
+external queue, pass an async `job_executor` to `Admin`. It receives an opaque job ID.
+The consumer calls `await admin.run_bulk_job(job_id)` using the same secret, storage
+namespace, database, authentication, action and import configuration. For example, an
+application with an async queue can use the following producer and consumer.
+
+```python
+from quite_admin import Admin
+
+async def enqueue(job_id: str) -> None:
+    await queue.put(job_id)
+
+admin = Admin(auth=auth, secret_key=secret_key, adapters=[adapter],
+              storage=store, job_executor=enqueue)
+
+async def consume(job_id: str) -> None:
+    await admin.run_bulk_job(job_id)
+```
+
+Register the table on both processes. For each batch the worker resolves the
+owner again using a new POST request with a subject-only session. It has no browser
+cookies, original headers or host middleware state. Ensure authentication and any
+tenant isolation work in this context. List and action permissions, hooks and
+activity rules apply per record. Logging out leaves an authorized job running.
+
+Protect [admin storage](storage.md) like the business database. Filtered bulk job
+documents contain the search and filters until preparation finishes. Temporary space for
+keys and fingerprints grows with the selection. Successful rows are discarded as
+work advances. Job summaries and failed rows for retries persist independently of
+activity retention. A worker saves progress after each batch. If delivery fails or
+the worker stops, review saved changes before resuming. After a crash, allow five
+minutes for the worker lease to expire. An interrupted bulk action batch can run
+again, so use idempotent handlers or enforce deduplication within your service.

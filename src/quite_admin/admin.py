@@ -31,6 +31,7 @@ from ._admin.exporting import ExportViews
 from ._admin.foreign_keys import ForeignKeyViews
 from ._admin.history import HistoryViews
 from ._admin.imports import ImportViews
+from ._admin.jobs import JobViews
 from ._admin.listing import ListingViews
 from ._admin.records import RecordViews
 from ._admin.relations import RelationViews
@@ -160,6 +161,7 @@ class Source:
 class Admin(
     BulkViews,
     HistoryViews,
+    JobViews,
     ListingViews,
     ImportViews,
     RecordViews,
@@ -198,6 +200,7 @@ class Admin(
         schema_auto_limit: bool = True,
         schema_table_limit: int = 100,
         check_for_updates: bool = True,
+        job_executor: Callable[[str], Awaitable[None]] | None = None,
     ) -> None:
         if len(secret_key.encode()) < 32:
             raise ValueError("secret_key must contain at least 32 bytes of random secret material.")
@@ -224,6 +227,10 @@ class Admin(
         self._import_signer = URLSafeTimedSerializer(
             secret_key, salt="quite-admin-import-confirmation"
         )
+        self._job_signer = URLSafeTimedSerializer(secret_key, salt="quite-admin-job-confirmation")
+        self.job_executor = job_executor
+        self._job_tasks = set()
+        self._jobs_closing = False
         self._revision_max_age = session_max_age
         self.auth = auth
         self.title = title
@@ -280,6 +287,11 @@ class Admin(
             Route("/pages/{slug}", self._page),
             Route("/models/{slug}/", self._list),
             Route("/models/{slug}/new", self._create, methods=["GET", "POST"]),
+            Route("/models/{slug}/jobs", self._jobs),
+            Route("/models/{slug}/jobs/start", self._job_start, methods=["POST"]),
+            Route("/models/{slug}/jobs/{job}/results", self._job_results),
+            Route("/models/{slug}/jobs/{job}/errors.csv", self._job_errors),
+            Route("/models/{slug}/jobs/{job}", self._job_view, methods=["GET", "POST"]),
             Route("/models/{slug}/actions/bulk", self._bulk, methods=["POST"]),
             Route("/models/{slug}/actions/import", self._import, methods=["GET", "POST"]),
             Route("/models/{slug}/relationships/{relation}/options", self._relation_options),
@@ -459,6 +471,7 @@ class Admin(
 
     async def aclose(self) -> None:
         """Release service-storage resources; adapters and business engines are untouched."""
+        await self._close_jobs()
         close = getattr(self.storage, "aclose", None)
         if close is not None:
             await close()

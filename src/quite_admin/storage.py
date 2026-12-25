@@ -309,6 +309,32 @@ class _RelationalStore:
         params["after"] = _digest(after) if after else ""
         return await self._run(operation)
 
+    async def _recent_documents(self, kind, *, owner, after, limit):
+        """Newest first for timestamp-prefixed keys. Preserve normal hash-order cursors."""
+        _limit(limit)
+        params = {
+            "namespace": self._namespace,
+            "kind": kind,
+            "owner": _digest(owner),
+            "limit": limit,
+        }
+        boundary = ""
+        if after:
+            boundary = " AND original_key < :after"
+            params["after"] = after
+
+        def operation(execute):
+            rows = execute(
+                "SELECT * FROM quiteadmin_documents "
+                "WHERE namespace = :namespace AND kind = :kind AND owner_key = :owner"
+                + boundary
+                + " ORDER BY original_key DESC LIMIT :limit",
+                params,
+            ).rows
+            return tuple(self._document(row) for row in rows)
+
+        return await self._run(operation)
+
     async def append_activity(self, event):
         if (
             event.outcome not in {"success", "failure"}

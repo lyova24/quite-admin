@@ -5,7 +5,10 @@ import {Store} from '../demo/store.mjs';
 import {filterActivity, activityPage} from '../demo/activity.mjs';
 import {csv, matchingRows, listWindow, exportColumns, listCell} from '../demo/listing.mjs';
 import {recordKey} from '../demo/store.mjs';
-import {applyImport, canImport, importPage, importRow, previewImport} from '../demo/imports.mjs';
+import {
+  advanceImportJob, canImport, importPage, importRow, prepareImportJob, previewImport,
+} from '../demo/imports.mjs';
+import {advanceJob, controlJob, errorReport, startImportJob} from '../demo/jobs.mjs';
 import {valueModel, renderValue, escapeHTML} from '../demo/values.mjs';
 const seed = JSON.parse(await readFile(new URL('../build/docs/demo/seed.json',import.meta.url)));
 
@@ -198,6 +201,13 @@ test('related CSV uses stable aligned one-hop values and preserves one row per s
 const sheet = ([header, ...data]) =>
   [header.map(name => 'products.' + name), ...data].map((cells, index) => ({number:index + 1, cells}));
 
+function finishImport(store, slug, rows) {
+  const job = prepareImportJob(store, slug, rows);
+  while (job.status === 'running') advanceImportJob(store, job);
+  assert.equal(job.status, 'completed');
+  return job.results;
+}
+
 test('spreadsheet edits compare values by key and save only validated, still-current rows', () => {
   const store = new Store(seed);
   const original = structuredClone(store.snapshot());
@@ -223,7 +233,7 @@ test('spreadsheet edits compare values by key and save only validated, still-cur
     'Wrong number of columns', 'Record missing or unavailable',
   ]);
   store.save('products', rows[2].key, {stock:'1'}, {});
-  const results = applyImport(store, 'products', rows);
+  const results = finishImport(store, 'products', rows);
   assert.deepEqual(results.map(item => item.status), ['saved', 'conflict']);
   assert.equal(store.record('products', rows[2].key).values.stock, '1');
   assert.equal(store.record('products', rows[0].key).values.price, '19.50');
@@ -246,7 +256,7 @@ test('spreadsheet imports reject malformed, oversized and restricted sheets befo
   assert.throws(() => previewImport(store, 'demo_accounts', []), /not permitted/);
   const rows = previewImport(store, 'products', sheet([['id','stock'], ['1','2']]), {overwrite:true});
   store.collection('products').canEdit = false;
-  assert.throws(() => applyImport(store, 'products', rows), /not permitted/);
+  assert.throws(() => finishImport(store, 'products', rows), /not permitted/);
   assert.equal(store.record('products', rows[0].key).values.stock, '124');
 });
 
@@ -263,25 +273,25 @@ test('import flags independently protect new and existing records and cannot be 
   const preview = options => previewImport(store, 'products', records, options);
   const unapproved = preview();
   assert.deepEqual(unapproved.map(row => row.status), ['skipped','skipped','skipped','invalid','skipped']);
-  assert.deepEqual(applyImport(store, 'products', unapproved), []);
+  assert.deepEqual(finishImport(store, 'products', unapproved), []);
   const rows = preview({create:true});
   assert.deepEqual(rows.map(row => row.status), ['skipped','ready','ready','invalid','invalid']);
   assert.equal(rows[3].message, 'Record missing or unavailable');
   assert.equal(rows[4].fields, 'products.name, products.category, products.price');
-  const results = applyImport(store, 'products', rows);
-  assert.throws(() => applyImport(store, 'products', rows), /expired or invalid/);
-  assert.throws(() => applyImport(store, 'products', structuredClone(rows)), /expired or invalid/);
+  const results = finishImport(store, 'products', rows);
+  assert.throws(() => finishImport(store, 'products', rows), /expired or invalid/);
+  assert.throws(() => finishImport(store, 'products', structuredClone(rows)), /expired or invalid/);
   const products = store.collection('products').records;
   assert.equal(products.length, 10);
   assert.equal(products[0].values.name, 'Everyday notebook');
-  const [mug,bag] = results.map(row => store.record('products', row.key).values);
+  const [mug,bag] = results.map(row => store.record('products', recordKey(store.collection('products'), row)).values);
   assert.deepEqual([mug.name,mug.stock,mug.active], ['Travel mug','0','true']);
   assert.deepEqual([bag.name,bag.stock,bag.active], ['Beach bag','42','false']);
   assert.notEqual(mug.id, bag.id);
   assert.equal(store.activity[0].action, 'create');
   const updates = preview({overwrite:true});
   assert.deepEqual(updates.map(row => row.status), ['ready','skipped','skipped','invalid','skipped']);
-  applyImport(store, 'products', updates);
+  finishImport(store, 'products', updates);
   const first = store.collection('products').records[0].values;
   assert.deepEqual([first.name,first.category,first.price,first.stock,first.active],
     ['New name','Stationery','21.95','124','true']);
@@ -296,7 +306,7 @@ test('blank cells clear writable text only with explicit permission and still re
   const rows = preview({overwrite:true, clear_empty:true});
   assert.deepEqual(rows.map(row => row.status), ['ready','invalid']);
   assert.equal(rows[1].fields, 'products.stock');
-  applyImport(store, 'products', rows);
+  finishImport(store, 'products', rows);
   const [first,second] = store.collection('products').records;
   assert.equal(first.values.category, '');
   assert.equal(second.values.category, 'Kitchen');
@@ -339,8 +349,19 @@ test('the 10,000-row demo preview renders one page but commits every ready recor
   assert.equal(status, 'create');
   assert.equal(message, 'Ready to create');
   assert.deepEqual(diff[0], ['products.name', '—', 'Item 9999']);
-  const results = applyImport(store, 'products', rows);
-  assert.equal(new Set(results.map(row => row.key)).size, 10000);
+  const job = prepareImportJob(store, 'products', rows);
+  assert.equal(job.total, 10000);
+  assert.equal(store.collection('products').records.length, 8);
+  assert.doesNotMatch(JSON.stringify(job), /"changes"|"before"|"after"/);
+  for (let i = 1; i <= 200; i++) {
+    advanceImportJob(store, job);
+    assert.equal(job.succeeded, i * 50);
+    assert.equal(job.status, i === 200 ? 'completed' : 'running');
+  }
+  advanceImportJob(store, job);
+  const {results} = job;
+  assert.equal(new Set(results.map(row => row.id)).size, 10000);
+  assert.doesNotMatch(JSON.stringify(job), /Item |Accessories|"values"|"revision"/);
   assert.equal(store.collection('products').records.at(-1).values.name, 'Item 9999');
   assert.equal(store.activity.length, 200);
   const report = importPage(store.collection('products'), {rows:results, applied:true}, view);
@@ -364,17 +385,144 @@ test('bulk order writes preserve all inverse links, check unique email and isola
   const customers = store.collection('customers');
   const existingLinks = [...customers.records[0].links.orders];
   const count = customers.records.length;
-  const results = applyImport(store, 'orders', rows);
+  const job = prepareImportJob(store, 'orders', rows);
+  while (job.status === 'running') advanceImportJob(store, job);
+  const {results} = job;
+  assert.equal(job.related, 1);
   assert.equal(customers.records.length, count + 1);
-  assert.deepEqual(customers.records.at(-1).links.orders, results.slice(0,100).map(row => row.key));
-  assert.deepEqual(customers.records[0].links.orders, [...existingLinks, results[101].key]);
+  const orderKey = row => recordKey(store.collection('orders'), row);
+  assert.deepEqual(customers.records.at(-1).links.orders, results.slice(0,100).map(orderKey));
+  assert.deepEqual(customers.records[0].links.orders, [...existingLinks, orderKey(results[101])]);
   assert.equal(results[100].message, 'The operation conflicts with a database constraint.');
   assert.equal(results[101].status, 'saved');
   const blocked = previewImport(store, 'orders', [records[0],
     {number:2, cells:['','1','','Uncommitted','uncommitted@example.com']}], options);
   store.collection('orders').canCreate = false;
-  assert.equal(applyImport(store, 'orders', blocked)[0].status, 'invalid');
+  assert.equal(finishImport(store, 'orders', blocked)[0].status, 'invalid');
   assert.equal(customers.records.length, count + 1);
   assert.equal(store.activity[0].outcome, 'failure');
   assert.equal(store.activity[1].collection, 'orders');
+});
+
+test('queued imports preserve permissions and revisions across pause, reload and retry', () => {
+  let store = new Store(seed);
+  const rows = previewImport(store, 'products', sheet([
+    ['id','name','category','price'],
+    ...Array.from({length:50}, (_,i) => ['', 'Item ' + i, 'Accessories', '2.75']),
+    ['', 'Invalid', '', ''],
+    ['1', 'Rename', '', ''],
+    ['', 'Try again', 'Accessories', '1.50'],
+  ]), {create:true, overwrite:true});
+  // Mutating the displayed preview cannot expand or alter the approved writes.
+  rows[0].changes[0].after = 'Unapproved';
+  rows[50].status = 'ready';
+  let job = startImportJob(store, 'products', rows, new URLSearchParams());
+  assert.equal(job.total, 52);
+  assert.throws(() => startImportJob(store, 'products', rows, new URLSearchParams()), /expired/);
+  advanceJob(store, job);
+  assert.equal(job.succeeded, 50);
+  assert.equal(store.collection('products').records[8].values.name, 'Item 0');
+  controlJob(job, 'pause');
+  store = new Store(seed, JSON.parse(JSON.stringify(store.snapshot())));
+  job = store.jobs[0];
+  const products = store.collection('products');
+  advanceJob(store, job);
+  assert.equal(job.status, 'paused');
+  assert.equal(job.succeeded, 50);
+  controlJob(job, 'resume');
+  products.canEdit = false;
+  advanceJob(store, job);
+  assert.equal(job.status, 'stopped');
+  assert.equal(job.succeeded, 50);
+  products.canEdit = true;
+  store.save('products', rows[51].key, {name:'Intervening edit'}, {});
+  store.collection('products').canCreate = false;
+  controlJob(job, 'resume');
+  advanceJob(store, job);
+  assert.equal(job.status, 'completed');
+  assert.equal(errorReport(job), 'row,status\r\n53,409\r\n54,403\r\n');
+  store.collection('products').canCreate = true;
+  controlJob(job, 'retry');
+  advanceJob(store, job);
+  assert.equal(job.succeeded, 51);
+  assert.equal(errorReport(job), 'row,status\r\n53,409\r\n');
+  assert.equal(job.results.length, 52);
+  assert.deepEqual(job.results.slice(-2).map(row => row.status), ['conflict', 'saved']);
+  const {records} = store.collection('products');
+  assert.equal(records[0].values.name, 'Intervening edit');
+  assert.equal(records.at(-1).values.name, 'Try again');
+  assert.equal(records.length, 59);
+});
+
+test('cancelling an import releases unprocessed and failed writes but keeps successes', () => {
+  const store = new Store(seed);
+  const rows = previewImport(store, 'products', sheet([
+    ['id','name','category','price'],
+    ['', 'First', 'Accessories', '2.75'],
+    ['1', 'Blocked', '', ''],
+    ['', 'Unprocessed', 'Decor', '3.50'],
+  ]), {create:true, overwrite:true});
+  const job = startImportJob(store, 'products', rows, new URLSearchParams());
+  store.collection('products').writable.edit = [];
+  advanceImportJob(store, job, 2);
+  assert.equal(job.succeeded, 1);
+  assert.equal(job.failed.length, 1);
+  controlJob(job, 'cancel');
+  controlJob(job, 'retry');
+  advanceJob(store, job);
+  assert.equal(job.status, 'cancelled');
+  assert.equal(store.collection('products').records.at(-1).values.name, 'First');
+  assert.doesNotMatch(JSON.stringify(job), /First|Blocked|Unprocessed|revision/);
+});
+
+test('orders share one guarded customer through restart, failures and retries', () => {
+  let store = new Store(seed);
+  const records = [
+    {number:1, cells:['orders.id','orders.total','customers.name','customers.email']},
+    ...Array.from({length:3}, (_,i) => ({number:i+2, cells:['','2.75','Shared','shared@example.com']})),
+  ];
+  const rows = previewImport(store, 'orders', records, {create:true, create_related:true});
+  let job = startImportJob(store, 'orders', rows, new URLSearchParams());
+  const count = store.collection('customers').records.length;
+  store.collection('orders').canCreate = false;
+  advanceImportJob(store, job, 1);
+  assert.equal(store.collection('customers').records.length, count);
+  assert.equal(job.related, 0);
+  store.collection('orders').canCreate = true;
+  advanceImportJob(store, job, 1);
+  assert.equal(job.related, 1);
+  store = new Store(seed, JSON.parse(JSON.stringify(store.snapshot())));
+  job = store.jobs[0];
+  advanceJob(store, job);
+  assert.equal(job.succeeded, 2);
+  assert.deepEqual(job.failed, [{row:2, status:403}]);
+  const customer = store.collection('customers').records.at(-1);
+  store.save('customers', customer.key, {name:'Changed'}, {});
+  controlJob(job, 'retry');
+  advanceJob(store, job);
+  assert.deepEqual(job.failed, [{row:2, status:409}]);
+  store.save('customers', customer.key, {name:'Shared'}, {});
+  controlJob(job, 'retry');
+  advanceJob(store, job);
+  assert.equal(job.succeeded, 3);
+  assert.equal(job.related, 1);
+  assert.doesNotMatch(JSON.stringify(job), /shared@example.com|Shared|revision/);
+  const customers = store.collection('customers').records;
+  assert.equal(customers.length, count + 1);
+  assert.equal(new Set(customers.at(-1).links.orders).size, 3);
+  const report = importPage(store.collection('orders'), {rows:job.results, applied:true, related:job.related},
+    {t:(text, opts) => text.replace('{count}', opts?.count), e:escapeHTML, back:'#', heading:'Import'});
+  assert.match(report, /Related records created: 1/);
+});
+
+test('restoring empty links on a new product preserves its approved revision', () => {
+  const store = new Store(seed);
+  const key = store.save('products', null, {name:'New product', category:'Other', price:'1.50'}, {});
+  const {id} = store.record('products', key).values;
+  const rows = previewImport(store, 'products', sheet([['id','stock'], [id,'9']]), {overwrite:true});
+  startImportJob(store, 'products', rows, new URLSearchParams());
+  const restored = new Store(seed, JSON.parse(JSON.stringify(store.snapshot())));
+  advanceJob(restored, restored.jobs[0]);
+  assert.equal(restored.jobs[0].succeeded, 1);
+  assert.equal(restored.record('products', key).values.stock, '9');
 });

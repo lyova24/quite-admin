@@ -142,8 +142,11 @@ class ModelOptions:
     partial_navigation: bool = False
     import_fields: tuple[str, ...] = ()
     import_relations: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
+    bulk_all: bool = False
 
     def validate(self, schema: ModelSchema) -> None:
+        if not isinstance(self.bulk_all, bool):
+            raise ValueError("bulk_all must be a boolean.")
         if not isinstance(self.bulk_delete, bool):
             raise ValueError("bulk_delete must be a boolean.")
         if any(

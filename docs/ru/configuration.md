@@ -19,6 +19,7 @@
 | `logger`, `log_structured` | `None`, `False`; [логирование](logging.md) под управлением приложения |
 | `hooks` | `None`; необязательные `OperationHooks` для [жизненного цикла записи](extensions.md) |
 | `storage` | `None`; URL окружения или локальная SQLite либо явно заданный путь, URL или `AdminStore`; см. [хранилище](storage.md) |
+| `job_executor` | По умолчанию (`None`) импорт и массовые действия по фильтру выполняются в задаче asyncio. Для [внешних исполнителей](extensions.md#zapusk-ispolnitelej) передайте асинхронную функцию постановки идентификаторов задач в очередь |
 | `history_enabled` | `True`; запись и отображение истории действий |
 | `history_level` | `"changes"`; завершённые изменения; `"audit"` добавляет авторизацию, экспорт и ошибки, `"all"` — чтения |
 | `history_retention_days` | `90`; срок хранения в днях, `None` отключает очистку; [подробности](storage.md) |
@@ -103,7 +104,8 @@ admin.register(User, options=ModelOptions(
 | `create_handler`, `update_handler` | Сервисы модели вместо нативного создания/редактирования; см. [сервисы и схемы](extensions.md) |
 | `actions` | Кортеж кнопок `RecordAction` с проверкой прав на странице записи |
 | `bulk_actions` | `()`; команды `RecordAction` для конкретной таблицы, доступные только в меню иконки справа в списке; [массовые действия](extensions.md#massovye-dejstviya) |
-| `bulk_delete` | `True`; массовое удаление на странице с обычной проверкой delete; [массовые действия](extensions.md) |
+| `bulk_all` | По умолчанию `False`. Разрешает [фоновые задачи](extensions.md#background-jobs) для всей выборки по применённым фильтрам |
+| `bulk_delete` | `True`; массовое удаление с обычной проверкой delete; [массовые действия](extensions.md) |
 
 `FieldOptions(read_only=True)` тоже запрещает изменение поля.
 Опечатка в настройке имени поля вызывает ошибку конфигурации.

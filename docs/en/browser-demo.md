@@ -39,6 +39,7 @@ Follow the [interface tour](interface-tour.md) for screenshots and a complete wa
 | Reference rates | A view-only table without create, save or delete controls |
 | Demo accounts | View fictional accounts; create/edit services and password handling require the Python example |
 | Bulk actions | Select products, open Bulk actions, choose Deactivate products or Delete selected records, review confirmation and per-record results |
+| Background jobs | In Products, filter Active to True. Open **Bulk actions**, choose **Deactivate products** and select **All matching records**. Check the count across all pages, then choose **Start job** |
 | Export data | Select scalar or related columns and download CSV for all matching records, including other pages |
 | Activity history | Sample events for two fictional users plus your own local actions, before/after comparisons, Journal/Table, common filters and a UTC day/range picker |
 | List filters | Text fragments, repeated conditions, numeric/date ranges, sets, SQL NULL, empty text and related records; edit active chips |
@@ -62,6 +63,19 @@ In Price alerts, **Regional Price** fills both foreign-key columns from one sele
 For an exact composite-key search, enter `{"region":"US","sku":"NOTE-001"}`.
 Regional prices shows the reverse Alerts relationship; required alerts cannot be detached.
 
+After confirming an [import](exports.md#import-jobs), follow **Data import** under
+**Background jobs** on the same table. Open **Import results** when it finishes.
+Keep a signed-in demo tab open to run the local queue. A reload resumes saved jobs
+if browser storage is available. Large jobs can exceed its quota. Use smaller files
+and fictional data.
+
+In **Products → Background jobs**, check progress, pause, resume or cancel a job.
+Cancellation keeps completed changes. Filtered bulk actions process two demo
+records at a time. To try a bulk action conflict, open the
+confirmation page, edit a matching product in another tab and start the job.
+Download the error CSV or retry just the failures. A retry still checks the original
+revision, so review changed records individually.
+
 Changes and the latest 200 local activity events stay in this browser's storage when
 enabled. Each visitor has their own copy. Within the same demo version, refreshed
 tables and field metadata preserve local records. A new demo version starts with its
@@ -78,6 +92,7 @@ The fixed demo store and its request transport run in JavaScript.
 | Available in the browser demo | Requires the real ASGI application |
 | --- | --- |
 | Local before/after history, user/date filters and both views, including local record/bulk actions | Durable SQLite/PostgreSQL/MySQL storage, `quiteadmin_` tables, initialization and permissions/redaction; the Python example uses `history_level="audit"` to include authentication, exports and failed writes |
+| Timed batches over a local selection, progress and retries in the browser | Server-side background execution and permission checks independent of open browser tabs |
 | Cursor-style navigation over fictional records | Database keyset queries without COUNT/OFFSET and signed, expiring cursors |
 | CSV export with scalar and related columns, current filters and sorting | XLSX export, batched database relation queries and server export limits |
 | Local checks for required values, choices, UUIDs, numeric bounds and relationship constraints; local rollback and stale-edit checks | Python parsers, Pydantic schemas, OperationHooks and atomic database writes |

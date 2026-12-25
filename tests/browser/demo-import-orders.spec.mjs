@@ -34,6 +34,17 @@ async function preview(page, text, flags = []) {
   await page.getByRole('button',{name:'Preview changes'}).click();
 }
 
+async function runImport(page, count) {
+  await page.getByRole('button', {name:`Apply changes (${count})`, exact:true}).click();
+  await expect(page).toHaveURL(/#\/jobs\/orders\/[^/]+$/);
+  await expect(page.getByRole('heading', {name:'Background job', exact:true})).toBeVisible();
+  await expect(page.locator('.job-panel h2')).toContainText('Data import');
+  await expect(page.locator('.job-target')).toContainText('Completed', {timeout:10000});
+  await expect(page.locator('.job-stats dd')).toHaveText([String(count),'0','0']);
+  await page.getByRole('link', {name:'Import results'}).click();
+  await expect(page.getByRole('heading', {name:'Import results'})).toBeVisible();
+}
+
 test('demo CSV links orders to existing customers and creates a shared customer just once', async ({page}) => {
   const csv = (await template(page, 'csv')).toString('utf8');
   expect(csv).toBe('\uFEFF' + header + '\r\n');
@@ -59,7 +70,7 @@ test('demo CSV links orders to existing customers and creates a shared customer 
   await expect(page.locator('.import-results')).toContainText('Invalid related record.');
   await expect(page.locator('.import-results')).toContainText('A related record is required.');
   await expect(page.locator('.import-results')).toContainText('customers.email');
-  await page.getByRole('button',{name:'Apply changes (6)'}).click();
+  await runImport(page, 6);
   await expect(summary).toContainText('Succeeded: 6');
   await expect(summary).toContainText('Related records created: 1');
   await expect(summary).toContainText('Failed: 0');
@@ -72,6 +83,13 @@ test('demo CSV links orders to existing customers and creates a shared customer 
   await page.goto('/?lang=en#/models/orders/?q=reconciled');
   await expect(page.locator('[data-list-field=total] [data-cell-value]')).toHaveText('99.50');
   await expect(page.locator('[data-list-field=customer_id]')).toHaveText('Alex Morgan');
+
+  // Orders offers imports even though all-matching bulk actions are disabled.
+  await page.getByRole('link', {name:'Background jobs'}).click();
+  await page.locator('.job-history').getByRole('link', {name:/Data import/}).click();
+  await page.getByRole('link', {name:'Import results'}).click();
+  await expect(summary).toContainText('Succeeded: 6');
+  await expect(summary).toContainText('Related records created: 1');
 });
 
 test('demo order imports require explicit creation and overwrite flags', async ({page}) => {
@@ -117,7 +135,7 @@ test('demo XLSX accepts a sparse order and resolves its related ID', async ({pag
   });
   await page.locator('[name=create]').check();
   await page.getByRole('button',{name:'Preview changes'}).click();
-  await page.getByRole('button',{name:'Apply changes (1)'}).click();
+  await runImport(page, 1);
   await expect(page.locator('.import-summary')).toHaveText('Succeeded: 1 Failed: 0');
   await page.goto('/?lang=en#/models/orders/?q=xlsx-test');
   await expect(page.locator('[data-list-field=total] [data-cell-value]')).toHaveText('9.75');

@@ -27,7 +27,7 @@ from quite_admin.adapters.sql import SQLAdapter
 from quite_admin.errors import ValidationError
 from quite_admin.schema import ModelSchema
 
-from .helpers import BACKENDS, confirmation, csrf, login
+from .helpers import BACKENDS, apply_import, confirm_import, confirmation, csrf, login
 
 LIST = "/admin/models/items/"
 IMPORT = LIST + "actions/import"
@@ -41,7 +41,10 @@ async def import_client(request, web_admin):
     web_admin.configure("items", options=OPTIONS)
     app = FastAPI() if request.param == "fastapi" else Litestar()
     getattr(web_admin, "mount_" + request.param)(app)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with (
+        web_admin.lifespan(),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
         assert (await client.get(IMPORT)).status_code == 303
         assert (await client.get(IMPORT + "?template=xlsx")).status_code == 303
         await login(client)
@@ -51,12 +54,6 @@ async def import_client(request, web_admin):
 async def preview(client, content, filename="sheet.csv", **flags):
     form = {"__csrf": csrf(await client.get(IMPORT)), **flags}
     return await client.post(IMPORT, data=form, files={"file": (filename, content)})
-
-
-async def apply_changes(client, page):
-    return await client.post(
-        IMPORT, data={"__csrf": csrf(page), "__confirmation": confirmation(page)}
-    )
 
 
 async def test_import_templates_only_include_key_and_allowed_headers(import_client, web_backend):
@@ -105,7 +102,7 @@ async def test_import_has_no_writes_enabled_by_default(import_client, web_admin,
 
     page = await preview(import_client, sheet, overwrite="true")
     assert "Ready to update" in page.text and "New record skipped" in page.text
-    result = await apply_changes(import_client, page)
+    result = await apply_import(import_client, page)
     assert "Updated" in result.text and "Succeeded: 1" in result.text
     assert (await adapter.list(model, Query())).total == 1
     assert (await adapter.get(model, {"id": row["id"]}))["count"] == 9
@@ -131,9 +128,9 @@ async def test_import_creates_only_new_rows_and_rejects_replay(
         assert f'name="{name}"' not in page.text
         fields = {"__csrf": csrf(page), "__confirmation": confirmation(page), name: "true"}
         assert (await import_client.post(IMPORT, data=fields)).status_code == 422
-    result = await apply_changes(import_client, page)
+    result = await apply_import(import_client, page)
     assert "Created" in result.text and "Succeeded: 2" in result.text and "Failed: 0" in result.text
-    assert (await apply_changes(import_client, page)).status_code == 400
+    assert (await confirm_import(import_client, page)).status_code == 400
     records = (await adapter.list(model, Query())).records
     assert [(r["name"], r["count"]) for r in records] == [
         ("existing", 7),
@@ -159,7 +156,7 @@ async def test_import_checks_create_permission_at_upload_and_apply(
         assert "Ready to create" in page.text
         web_admin.configure("items", options=denied)
         assert 'name="create"' not in (await import_client.get(IMPORT)).text
-        assert (await apply_changes(import_client, page)).status_code == 403
+        assert (await confirm_import(import_client, page)).status_code == 403
         assert (await preview(import_client, sheet, create="true")).status_code == 403
     assert (await adapter.list(model, Query())).total == 0
 
@@ -185,7 +182,7 @@ async def test_import_creation_respects_create_fields_and_uses_the_service(
     sheet = "items.id,items.name,items.count\n,valid,\n,forbidden,9"
     page = await preview(import_client, sheet, create="true")
     assert "Ready: 1" in page.text and "Failed: 1" in page.text and not calls
-    assert "Succeeded: 1" in (await apply_changes(import_client, page)).text
+    assert "Succeeded: 1" in (await apply_import(import_client, page)).text
     assert calls == [{"name": "valid"}]
 
 
@@ -201,14 +198,14 @@ async def test_import_clears_nullable_cells_only_with_explicit_opt_in(import_cli
     ):
         assert (await preview(import_client, sheet, **invalid)).status_code == 422
     page = await preview(import_client, sheet, overwrite="true")
-    assert "Succeeded: 1" in (await apply_changes(import_client, page)).text
+    assert "Succeeded: 1" in (await apply_import(import_client, page)).text
     record = await adapter.get(model, {"id": key})
     assert record["count"] == 0 and not record["active"] and record["note"] == "keep"
     clear = {"overwrite": "true", "clear_empty": "true"}
     invalid = await preview(import_client, f"items.id,items.count,items.note\n{key},,", **clear)
     assert "Invalid values in count" in invalid.text and "__confirmation" not in invalid.text
     page = await preview(import_client, sheet, create="true", **clear)
-    assert "Succeeded: 1" in (await apply_changes(import_client, page)).text
+    assert "Succeeded: 1" in (await apply_import(import_client, page)).text
     assert (await adapter.get(model, {"id": key}))["note"] is None
 
 
@@ -228,8 +225,9 @@ async def test_import_xlsx_preview_and_commit_preserve_unicode_and_integers(
     assert page.status_code == 200 and "Ready: 1" in page.text
     assert "&lt;b&gt;" in page.text and "<b>один</b>" not in page.text
     assert (await adapter.get(model, {"id": key}))["count"] == 0
-    result = await apply_changes(import_client, page)
-    assert result.status_code == 200 and "Succeeded: 1" in result.text
+    result = await apply_import(import_client, page)
+    assert "Succeeded: 1" in result.text
+    assert "Заметка" not in result.text and "9007199254740993" not in result.text
     saved = await adapter.get(model, {"id": key})
     assert saved["note"] == note and saved["count"] == 9007199254740993
     assert not saved["active"]
@@ -289,7 +287,7 @@ async def test_import_previews_before_checked_scalar_updates(import_client, web_
     ]
     assert (await adapter.get(model, {"id": first}))["count"] == 7
     assert not (await web_admin.storage.activities()).events
-    result = await apply_changes(import_client, page)
+    result = await apply_import(import_client, page)
     assert "Import results" in result.text
     assert "Succeeded: 1" in result.text and "Failed: 0" in result.text
     updated = await adapter.get(model, {"id": first})
@@ -299,8 +297,7 @@ async def test_import_previews_before_checked_scalar_updates(import_client, web_
         assert (await adapter.get(model, {"id": key}))["count"] == 7
     events = (await web_admin.storage.activities()).events
     assert len(events) == 1 and events[0].action == "edit" and events[0].details
-    replay = await apply_changes(import_client, page)
-    assert "Record changed since preview" in replay.text
+    assert (await confirm_import(import_client, page)).status_code == 400
 
 
 async def test_import_rechecks_permissions_validates_and_guards_each_save(
@@ -335,7 +332,7 @@ async def test_import_rechecks_permissions_validates_and_guards_each_save(
     assert "Ready: 5" in page.text and not hooks
     await adapter.update(model, {"id": old}, {"note": "edited"})
     rejected.add(schema.record_key({"id": denied}))
-    result = await apply_changes(import_client, page)
+    result = await apply_import(import_client, page)
     assert "Succeeded: 1" in result.text and "Failed: 4" in result.text
     assert result.text.count("Record changed since preview") == 2
     assert hooks == [race, blocked, good]
@@ -418,7 +415,7 @@ async def test_import_rejects_tampering_and_stale_permissions(
     ):
         assert (await import_client.post(IMPORT, data=extra, files=files)).status_code == status
     web_admin.configure("items", options=replace(OPTIONS, import_fields=("note",)))
-    assert (await apply_changes(import_client, page)).status_code == 422
+    assert (await confirm_import(import_client, page)).status_code == 422
     for options in (
         ModelOptions(),
         replace(OPTIONS, can_edit=False),
@@ -426,7 +423,7 @@ async def test_import_rejects_tampering_and_stale_permissions(
     ):
         web_admin.configure("items", options=options)
         assert IMPORT not in (await import_client.get(LIST)).text
-        assert (await apply_changes(import_client, page)).status_code == 403
+        assert (await confirm_import(import_client, page)).status_code == 403
         assert (await import_client.get(IMPORT + "?template=csv")).status_code == 403
         denied = await import_client.post(IMPORT, data={"__csrf": csrf(page)}, files=files)
         assert denied.status_code == 403
@@ -513,9 +510,9 @@ async def test_import_revalidates_normalized_edits_and_supplies_the_guard(
     web_admin.configure(
         "items", options=replace(options, fields={"note": FieldOptions(parser=str.upper)})
     )
-    denied = await apply_changes(import_client, page)
+    denied = await apply_import(import_client, page)
     assert "Failed: 1" in denied.text and not calls
-    updated = await apply_changes(
+    updated = await apply_import(
         import_client, await preview(import_client, sheet, overwrite="true")
     )
     assert "Succeeded: 1" in updated.text and calls == [{"note": "TEXT"}]
@@ -541,7 +538,10 @@ async def test_import_template_requires_every_part_of_a_composite_key(tmp_path, 
             await adapter.create(model, {"region": region, "sku": "A/1", "stock": 1})
         host = FastAPI()
         admin.mount_fastapi(host)
-        async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
+        async with (
+            admin.lifespan(),
+            AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client,
+        ):
             await login(client)
             template = await client.get(IMPORT + "?template=csv")
             assert template.content.decode("utf-8-sig").splitlines() == [
@@ -555,7 +555,8 @@ async def test_import_template_requires_every_part_of_a_composite_key(tmp_path, 
                 create="true",
             )
             assert "To create: 1" in page.text and "To update: 1" in page.text
-            assert "Succeeded: 2" in (await apply_changes(client, page)).text
+            result = await apply_import(client, page)
+            assert "Succeeded: 2" in result.text and "A/1" not in result.text
         assert (await adapter.get(model, {"region": "west", "sku": "A/1"}))["stock"] == 1
         assert (await adapter.get(model, {"region": "east", "sku": "A/1"}))["stock"] == 5
         assert (await adapter.get(model, {"region": "north", "sku": "A/1"}))["stock"] == 7

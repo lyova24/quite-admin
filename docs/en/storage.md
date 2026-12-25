@@ -120,6 +120,15 @@ owner, JSON payload, format version and revision. `save_document()` creates with
 The store is a foundation for future dashboard features; a dashboard editor is not
 included in this release.
 
+### Import job data {#import-job-storage}
+
+Use the same protected `AdminStore` for the application and all [workers](extensions.md#running-workers).
+[Import jobs](exports.md#import-jobs) temporarily store confirmed values for ready rows
+only. The original file is never stored in `AdminStore`. Successful rows release their
+input values. The store retains retryable rows and the information needed to reuse
+related records until the job is cancelled or there are no retryable rows left.
+Activity history has its own retention policy.
+
 ## Activity history
 
 The action filter lists record and bulk commands. When several tables reuse a command

@@ -150,6 +150,7 @@ for mount, theme in (
                 "name": FieldOptions(label="Name"),
                 "customer_id": FieldOptions(relation_label="caption"),
             },
+            bulk_all=mount == "/dark",
             bulk_actions=(RecordAction("reset", "Reset counters", reset_counter),),
         ),
     )

@@ -1,11 +1,9 @@
 """Bounded spreadsheet edits with an explicit, session-bound preview."""
 
 import hmac
-import secrets
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import partial
-from time import time
 
 from anyio import to_thread
 from itsdangerous import BadData
@@ -17,18 +15,20 @@ from .. import exports
 from .._validation import validate_payload
 from ..concurrency import CheckedAdapter, StaleRecord, WriteGuard
 from ..errors import AdminError, Conflict, NotFound, ValidationError
-from ..storage import Document, StorageConflict, StorageError
+from ..storage import StorageConflict, StorageError
 from .foreign_keys import lookup_reader, lookup_rows
-from .import_relations import ImportRelationViews
+from .import_relations import ImportRelationViews, _UncertainCreate
 from .records import RecordViews
 from .spreadsheets import read_sheet
 from .web import FORM_BODY_LIMIT
+from .worker import new_job_id
 
 _PAGE_SIZE = 25
 _PREVIEW_LIMIT = 8 * 1024 * 1024
 _SPLIT = "Preview too large. Split the file into smaller parts."
 _TOOLBAR = {
     "search": "Search rows, keys, fields or values",
+    "searchApplied": "Search rows or results",
     "status": "Filter by result",
     "all": "All results",
     "create": "To create",
@@ -75,6 +75,7 @@ class _Row:
 
 _FLAGS = {"create", "overwrite", "clear_empty", "create_related"}
 _INVALID = "Invalid CSV or XLSX file."
+_INTERRUPTED = "Write interrupted. Check the record before importing it again."
 _EXPIRED = "Preview expired or invalid. Upload the file again."
 _DENIED = "You do not have permission to perform this action."
 
@@ -209,7 +210,6 @@ class ImportViews(ImportRelationViews):
             raise HTTPException(403, "You do not have permission to perform this action.")
 
         layout = await self._import_layout(request, resource)
-        path = f"/models/{resource.slug}/actions/import"
         if "template" in request.query_params:
             formats = request.query_params.getlist("template")
             if request.method == "POST" or len(formats) != 1 or formats[0] not in exports.FORMATS:
@@ -225,7 +225,6 @@ class ImportViews(ImportRelationViews):
         rows = []
         status = 200
         error = confirmation = None
-        applied = False
         related_count = 0
         heading = "Import data"
         if request.method == "POST":
@@ -250,13 +249,38 @@ class ImportViews(ImportRelationViews):
                     self._import_confirmation, request, resource, form["__confirmation"]
                 )
                 layout.check(plan["header"], plan["flags"])
-                if "once" in plan:
-                    await self._claim_import(plan)
-                rows, related_count = await self._apply_import(request, resource, layout, plan)
-                heading = "Import results"
-                applied = True
+                return await self._start_import_job(request, resource, plan)
 
         navigation = await self._return_context(request)
+        return await self._render_import(
+            request,
+            resource,
+            layout,
+            rows,
+            heading,
+            related_count,
+            back_url=navigation[0] if navigation else None,
+            confirmation=confirmation,
+            status=status,
+            error=error,
+        )
+
+    async def _render_import(
+        self,
+        request,
+        resource,
+        layout,
+        rows,
+        heading,
+        related_count,
+        *,
+        back_url=None,
+        confirmation=None,
+        status=200,
+        error=None,
+        applied=False,
+    ):
+        path = f"/models/{resource.slug}/actions/import"
         paged = len(rows) > _PAGE_SIZE
         ready = sum(row.ready for row in rows)
         failed = sum(row.error for row in rows)
@@ -266,10 +290,8 @@ class ImportViews(ImportRelationViews):
             "quite_admin/import.html",
             resource=resource,
             status=status,
-            back_url=navigation[0]
-            if navigation
-            else self._url(request, f"/models/{resource.slug}/"),
-            import_url=self._navigation_url(request, path, navigation[0] if navigation else None),
+            back_url=back_url or self._url(request, f"/models/{resource.slug}/"),
+            import_url=self._navigation_url(request, path, back_url),
             template_urls={
                 fmt: self._url(request, f"{path}?template={fmt}") for fmt in exports.FORMATS
             },
@@ -460,9 +482,8 @@ class ImportViews(ImportRelationViews):
             "header": header,
             "flags": sorted(flags),
             "rows": accepted,
+            "id": new_job_id(),
         }
-        if any(row.creating and row.ready for row in rows):
-            plan["once"] = secrets.token_hex(16)
         confirmation = await to_thread.run_sync(self._import_signer.dumps, plan)
         # Reserve room for the CSRF field and form encoding.
         if len(confirmation) > FORM_BODY_LIMIT - 1024:
@@ -502,7 +523,8 @@ class ImportViews(ImportRelationViews):
         try:
             plan = self._import_signer.loads(token, max_age=min(self._revision_max_age, 900))
             if (
-                plan["table"] != resource.slug
+                not plan.get("id")
+                or plan["table"] != resource.slug
                 or plan["subject"] != request.state.identity.subject
                 or plan["session"] != self._fingerprint(self._csrf(request))
             ):
@@ -511,107 +533,91 @@ class ImportViews(ImportRelationViews):
             raise HTTPException(400, _EXPIRED) from exc
         return plan
 
-    async def _claim_import(self, plan):
-        # Generated keys cannot prevent duplicate creates on double submission.
-        # Atomically claim this preview in the shared store without storing cell values.
-        await self._storage_ready()
-        owner = plan["subject"]
-        key = "import:" + self._fingerprint(owner)
+    async def _apply_import_row(self, request, resource, layout, job, row, values, digest):
+        creating = row["creating"]
+        action = "create" if creating else "edit"
+        request.state.quite_admin_activity = (resource.slug, action)
+        status = 500
         try:
-            previous = await self.storage.get_document(key)
-            now = int(time())
-            used = {k: v for k, v in previous.payload.items() if v >= now} if previous else {}
-            if plan["once"] in used:
-                raise HTTPException(400, _EXPIRED)
-            used[plan["once"]] = now + 900
-            await self.storage.save_document(
-                Document(key, "import-confirmations", owner, used),
-                expected_revision=previous.revision if previous else 0,
-            )
-        except StorageConflict as exc:
-            raise HTTPException(400, _EXPIRED) from exc
-        except StorageError as exc:
-            raise HTTPException(503, "The admin storage is unavailable.") from exc
-
-    async def _apply_import(self, request, resource, layout, plan):
-        rows = []
-        cache = {}
-        for number, cells, creating, digest in plan["rows"]:
-            values = dict(zip(plan["header"], cells, strict=True))
-            row = _Row(number, " · ".join(values[name] for name in layout.keys), creating=creating)
-            rows.append(row)
-            action = "create" if creating else "edit"
-            request.state.quite_admin_activity = (resource.slug, action)
-            status = 200
-            try:
-                token = _row_key(resource, values)
-                key = guard = revision = None
-                record = {}
-                if creating:
-                    if not await self._allowed(request, resource, "create"):
-                        raise HTTPException(403, _DENIED)
-                    if (
-                        token
-                        and await self._import_record(request, resource, token, allow_missing=True)
-                        is not None
-                    ):
-                        raise StaleRecord()
-                    request.path_params.pop("key", None)
-                else:
-                    record = await self._import_record(request, resource, token)
-                    revision = self._bulk_revision(resource, record)
-                    guard = WriteGuard(
-                        revision, {}, self._revision_fields(resource), self._fingerprint
-                    )
-                    key = resource.schema.parse_key(token)
-                changes, payload, related, current = await self._import_changes(
-                    request, resource, layout, values, token, revision, plan["flags"]
-                )
-                if not hmac.compare_digest(digest, current):
+            token = _row_key(resource, values)
+            key = guard = revision = None
+            record = {}
+            if creating:
+                if not await self._import_allowed(request, resource) or not await self._allowed(
+                    request, resource, "create"
+                ):
+                    raise HTTPException(403, _DENIED)
+                if (
+                    token
+                    and await self._import_record(request, resource, token, allow_missing=True)
+                    is not None
+                ):
                     raise StaleRecord()
-                selections = await self._save_import_relations(request, related, cache)
-                saved = await self._perform_write(
-                    request,
-                    resource,
-                    action,
-                    record,
-                    changes,
-                    selections,
-                    key,
-                    partial(
-                        self._save_record,
-                        resource,
-                        changes,
-                        payload,
-                        selections,
-                        key=key,
-                        guard=guard,
-                        creating=creating,
-                    ),
-                    relation_editors=related.editors,
-                )
-                if creating:
-                    row.label = " · ".join(
-                        pk.format(saved[pk.name]) for pk in resource.schema.primary_keys
-                    )
-                row.ready = True
-                row.message = self.gettext("Created" if creating else "Updated")
-            except (AdminError, HTTPException) as exc:
-                status = exc.status_code
-                self._import_error(row, exc)
-            except Exception as exc:
-                status = 500
-                self._import_error(row, exc)
-                await self._logging.emit(
-                    "warning",
-                    "quite_admin.import_failed",
-                    collection=resource.slug,
-                    error_type=type(exc).__name__,
-                )
-            finally:
-                await self._record_activity(request.scope["state"], status)
                 request.path_params.pop("key", None)
-                request.state.quite_admin_activity = None
-                request.state.quite_admin_activity_details = None
-                request.state.quite_admin_committed = False
-        return rows, len(cache)
+            else:
+                record = await self._import_record(request, resource, token)
+                revision = self._bulk_revision(resource, record)
+                guard = WriteGuard(revision, {}, self._revision_fields(resource), self._fingerprint)
+                key = resource.schema.parse_key(token)
+            changes, payload, related, current = await self._import_changes(
+                request, resource, layout, values, token, revision, job.payload["flags"]
+            )
+            if not hmac.compare_digest(digest, current):
+                raise StaleRecord()
+            selections = await self._save_import_relations(request, related, job, row)
+            await self._perform_write(
+                request,
+                resource,
+                action,
+                record,
+                changes,
+                selections,
+                key,
+                partial(self._create_for_import, resource, changes, payload, selections)
+                if creating
+                else partial(
+                    self._save_record,
+                    resource,
+                    changes,
+                    payload,
+                    selections,
+                    key=key,
+                    guard=guard,
+                ),
+                relation_editors=related.editors,
+            )
+            status = 200
+            message = "Created" if creating else "Updated"
+        except (StorageConflict, StorageError):
+            raise
+        except _UncertainCreate:
+            status = 409
+            message = _INTERRUPTED
+            del row["input"]
+        except (AdminError, HTTPException) as exc:
+            status = exc.status_code
+            # Only fixed messages belong in a persistent report. Validation
+            # errors and hooks may contain field values or exception details.
+            if isinstance(exc, StaleRecord):
+                message = "Record changed since preview"
+            elif isinstance(exc, NotFound):
+                message = "Record missing or unavailable"
+            elif isinstance(exc, Conflict):
+                message = "The operation conflicts with a database constraint."
+            else:
+                message = "Unable to complete this action."
+        except Exception as exc:
+            message = "Unable to complete this action."
+            await self._logging.emit(
+                "warning",
+                "quite_admin.import_failed",
+                collection=resource.slug,
+                error_type=type(exc).__name__,
+            )
+        finally:
+            await self._record_activity(request.scope["state"], status)
+            request.path_params.pop("key", None)
+            request.state.quite_admin_activity = None
+            request.state.quite_admin_activity_details = None
+            request.state.quite_admin_committed = False
+        return status, message

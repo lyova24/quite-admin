@@ -179,6 +179,8 @@ structlog, Loguru и picologging не становятся обязательн�
 | `quite_admin.record_updated` | INFO | `collection`, `status_code` |
 | `quite_admin.record_deleted` | INFO | `collection`, `status_code` |
 | `quite_admin.record_conflict` | WARNING | `collection`, `status_code` |
+| `quite_admin.bulk_action_failed` | WARNING | `collection`, `operation`, `error_type` |
+| `quite_admin.bulk_job_stopped`, `quite_admin.bulk_cleanup_failed` | WARNING | `error_type` |
 | `quite_admin.validation_failed` | DEBUG | `collection`, `status_code` |
 | `quite_admin.permission_denied` | WARNING | `collection`, `operation`, `status_code` |
 | `quite_admin.csrf_rejected` | WARNING | `status_code` |

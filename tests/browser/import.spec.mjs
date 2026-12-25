@@ -48,7 +48,7 @@ async function previewFile(page, file, {overwrite = false} = {}) {
   return preview;
 }
 
-async function applyFile(page, file, before, after) {
+async function applyFile(page, file, before, after, javaScriptEnabled) {
   const preview = await previewFile(page, file, {overwrite:true});
   await expect(preview).toContainText('Before ' + before);
   await expect(preview).toContainText('After ' + after);
@@ -58,6 +58,20 @@ async function applyFile(page, file, before, after) {
   await expect(summary).toContainText('To create: 0');
   await expect(summary).toContainText('To update: 1');
   await page.getByRole('button', {name:'Apply changes (1)'}).click();
+  await expect(page.getByRole('heading', {name:'Background job', exact:true})).toBeVisible();
+  await expect(page.locator('.job-panel h2')).toContainText('Data import');
+  const results = page.getByRole('link', {name:'Import results', exact:true});
+  if (!javaScriptEnabled) {
+    await expect.poll(async () => {
+      await page.getByRole('link', {name:'Refresh', exact:true}).click();
+      return results.isVisible();
+    }, {timeout:10000}).toBe(true);
+  }
+  await expect(results).toBeVisible({timeout:10000});
+  await expect(page.locator('.job-target')).toContainText('Completed');
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '1');
+  await expect(page.locator('.job-stats dd')).toHaveText(['1', '0', '0']);
+  await results.click();
   await expect(page.getByRole('heading', {name:'Import results'})).toBeVisible();
   await expect(summary).toContainText('Succeeded: 1');
   await expect(page.getByRole('table', {name:'Import results'})).toContainText('Updated');
@@ -105,14 +119,14 @@ for (const javaScriptEnabled of [true, false]) {
       await previewFile(page, changes, {overwrite:true});
       await expect(page.getByRole('button', {name:'Apply changes (1)'})).toBeVisible();
       await chooseAnother.click();
-      await applyFile(page, changes, '7', '29');
+      await applyFile(page, changes, '7', '29', javaScriptEnabled);
       await expect(page).toHaveURL(listing);
 
       await page.getByRole('link', {name:'Import data'}).click();
       await applyFile(page, {
         name:'entries.xlsx', mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         buffer:fillWorkbook(workbook, id)
-      }, '29', '7');
+      }, '29', '7', javaScriptEnabled);
       await expect(page).toHaveURL(listing);
     });
   });

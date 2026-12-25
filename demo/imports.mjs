@@ -1,6 +1,6 @@
 // Browser-only imports operate on the visitor's fictional products and orders.
 import {previewOrders} from './import-orders.mjs';
-import {ImportBatch} from './import-batch.mjs';
+import {ImportBatch, withDefaultLinks} from './import-batch.mjs';
 import {recordKey, recordRevision} from './store.mjs';
 
 export function canImport(collection) {
@@ -45,7 +45,7 @@ export function previewImport(store, slug, records, options = {}) {
   const rows = slug === 'orders'
     ? previewOrders(store, records, options)
     : previewProducts(store, records, {create, overwrite, clearEmpty});
-  confirmations.set(rows, {slug, rows:structuredClone(rows.filter(row => row.status === 'ready'))});
+  confirmations.set(rows, importPlan(slug, rows));
   return rows;
 }
 
@@ -94,29 +94,96 @@ function previewProducts(store, [first, ...data], {create, overwrite, clearEmpty
       }
     }
     if (errors.length) return invalid('Invalid values in {fields}', errors.map(name => 'products.' + name).join(', '));
-    return {...row, key, creating, changes, revision:creating ? null : recordRevision(record),
+    return {...row, key, creating, changes, revision:creating ? null : recordRevision(withDefaultLinks(collection, record)),
       status:changes.length ? 'ready' : 'unchanged'};
   });
 }
 
-export function applyImport(store, slug, rows) {
-  const collection = store.collection(slug);
-  if (!canImport(collection)) throw new Error('This operation is not permitted.');
-  const confirmed = confirmations.get(rows);
-  if (confirmed?.slug !== slug) throw new Error('Preview expired or invalid. Upload the file again.');
+// Persist only the approved writes. Shared customers have one plan, even when
+// orders on different pages or in different batches reference them.
+function importPlan(slug, rows) {
+  const pending = [], customers = {}, refs = new Map();
+  for (const row of rows) {
+    if (row.status !== 'ready') continue;
+    const values = row.values ? {...row.values} : Object.fromEntries(row.changes.map(({name, after}) => [name, after]));
+    const write = {number:row.number, creating:row.creating, values};
+    if (!row.creating) Object.assign(write, {id:row.id, key:row.key, revision:row.revision});
+    if (row.customer) {
+      const fingerprint = JSON.stringify(row.customer);
+      if (!refs.has(fingerprint)) {
+        refs.set(fingerprint, row.number);
+        customers[row.number] = {...structuredClone(row.customer), remaining:0};
+      }
+      write.customer = refs.get(fingerprint);
+      customers[write.customer].remaining++;
+    }
+    pending.push(write);
+  }
+  return {slug, pending, customers};
+}
+
+export function prepareImportJob(store, slug, rows) {
+  if (!canImport(store.collection(slug))) throw new Error('This operation is not permitted.');
+  const plan = confirmations.get(rows);
+  if (plan?.slug !== slug) throw new Error('Preview expired or invalid. Upload the file again.');
   confirmations.delete(rows);
-  const batch = new ImportBatch(store, slug);
-  return confirmed.rows.map(row => {
+  const total = plan.pending.length;
+  return {...plan, total, status:total ? 'running' : 'completed', succeeded:0, failed:[], results:[], rejected:[], related:0};
+}
+
+export function advanceImportJob(store, job, limit = 50) {
+  if (job.status !== 'running') return;
+  if (!canImport(store.collection(job.slug))) {
+    job.status = 'stopped';
+    return;
+  }
+  const batch = new ImportBatch(store, job.slug);
+  for (const row of job.pending.splice(0, limit)) {
+    const {number, creating} = row;
+    const customer = job.customers[row.customer];
+    const createRelated = !!customer?.values;
     try {
-      const record = batch.commit(row);
-      return {...row, key:record.key, id:record.values.id, status:'saved'};
+      const record = batch.commit(row, customer);
+      if (createRelated) job.related++;
+      if (customer) {
+        customer.remaining--;
+        if (!customer.remaining) delete job.customers[row.customer];
+      }
+      job.succeeded++;
+      job.results.push({number, creating, id:record.values.id, status:'saved'});
     } catch (error) {
       const conflict = error.message === 'Record changed since preview' || error.message.startsWith('This record changed');
-      store.log(slug, row.creating ? 'create' : 'edit', row.key, [], 'failure', conflict ? 409 : 422);
-      return {...row, status:conflict ? 'conflict' : 'invalid',
-        message:conflict ? 'Record changed since preview' : error.message};
+      const status = conflict ? 409 : error.message === 'Record missing or unavailable' ? 404
+        : error.message === 'This operation is not permitted.' ? 403 : 422;
+      store.log(job.slug, creating ? 'create' : 'edit', row.key, [], 'failure', status);
+      job.failed.push({row:number, status});
+      job.rejected.push(row);
+      job.results.push({number, creating, id:row.id, status:conflict ? 'conflict' : 'invalid',
+        message:conflict ? 'Record changed since preview' : error.message});
     }
-  });
+  }
+  if (!job.pending.length) {
+    job.status = 'completed';
+    job.results.sort((a, b) => a.number - b.number);
+  }
+}
+
+export function retryImportJob(job) {
+  if (job.status !== 'completed' || !job.failed.length) return;
+  // Retain original revisions. Never replay a successful creation on retry.
+  job.pending = job.rejected;
+  job.rejected = [];
+  job.failed = [];
+  job.results = job.results.filter(row => row.status === 'saved');
+  job.status = 'running';
+}
+
+export function cancelImportJob(job) {
+  if (!['running', 'paused', 'stopped'].includes(job.status)) return;
+  job.status = 'cancelled';
+  job.pending = [];
+  job.rejected = [];
+  job.customers = {};
 }
 
 export function importRow(row, slug, t, applied) {
@@ -144,7 +211,7 @@ export function importPage(collection, preview, {t, e, back, heading, form}) {
   const skipped = rows.filter(row => row.status === 'skipped').length;
   const creating = rows.filter(row => row.status === 'ready' && row.creating).length;
   const failed = rows.length - ready - unchanged - skipped;
-  const related = new Set(rows.filter(row => row.status === (applied ? 'saved' : 'ready') && row.customer?.values)
+  const related = applied ? preview.related : new Set(rows.filter(row => row.status === 'ready' && row.customer?.values)
     .map(row => JSON.stringify(row.customer.values))).size;
   const paged = rows.length > 25;
   const firstPage = rows.slice(0, 25).map(row => importRow(row, collection.slug, t, applied));
@@ -165,15 +232,17 @@ export function importPage(collection, preview, {t, e, back, heading, form}) {
     <span class="${failed ? 'field-error' : ''}">${e(t('Failed: {count}', {count:failed}))}</span>
   </p>`;
   const table = `<div class="panel table-scroll import-results"><table aria-label="${e(heading)}">
-    <thead><tr><th scope="col">${e(t('Row'))}</th><th scope="col">${e(collection.slug)}.id</th>
-      ${applied ? '' : `<th scope="col">${e(t('Field changes'))}</th>`}<th scope="col">${e(t('Result'))}</th>
+    <thead><tr><th scope="col">${e(t('Row'))}</th>
+      ${applied ? '' : `<th scope="col">${e(collection.slug)}.id</th><th scope="col">${e(t('Field changes'))}</th>`}
+      <th scope="col">${e(t('Result'))}</th>
     </tr></thead><tbody>${firstPage.map(([number, label, status, message, changes]) => `<tr>
-      <td class="record-id" data-label="${e(t('Row'))}">${number}</td><td data-label="${e(collection.slug)}.id">${e(label)}</td>
-      ${applied ? '' : `<td>${diff(changes)}</td>`}
+      <td class="record-id" data-label="${e(t('Row'))}">${number}</td>
+      ${applied ? '' : `<td data-label="${e(collection.slug)}.id">${e(label)}</td><td>${diff(changes)}</td>`}
       <td class="${status === 'error' ? 'field-error' : ['unchanged','skipped'].includes(status) ? 'muted' : 'import-ready'}">${e(message)}</td>
     </tr>`).join('')}</tbody></table></div>`;
   const controls = !applied && ready
-    ? `<p class="field-help">${e(t('Each record is processed separately. Successful changes remain saved if another record fails.'))}</p>
+    ? `<p class="field-help">${e(t('After confirmation, the import runs as a background job.'))}
+        ${e(t('Each record is processed separately. Successful changes remain saved if another record fails.'))}</p>
       ${paged ? `<p class="field-help"><strong>${e(t('Confirmation applies to all ready rows on every page, even when filtered.'))}</strong></p>` : ''}
       <form class="button-group" id="demo-import-apply">
         <button class="button primary" type="submit">${e(t('Apply changes ({count})', {count:ready}))}</button>

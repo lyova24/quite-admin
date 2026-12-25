@@ -13,7 +13,7 @@ from quite_admin import exports
 from quite_admin._admin.spreadsheets import read_sheet
 
 from . import test_demo_features
-from .helpers import confirmation, csrf, login
+from .helpers import apply_import, confirm_import, confirmation, csrf, login
 
 feature_demo = test_demo_features.feature_demo
 
@@ -47,11 +47,6 @@ async def preview(client, rows, *, header=HEADER, kind="csv", path=ORDERS, **fla
     content = exports.download("orders", kind, header, rows).body
     fields = {"__csrf": csrf(await client.get(path)), **flags}
     return await client.post(path, data=fields, files={"file": (f"changes.{kind}", content)})
-
-
-async def apply_changes(client, page, *, path=ORDERS, **extra):
-    fields = {"__csrf": csrf(page), "__confirmation": confirmation(page), **extra}
-    return await client.post(path, data=fields)
 
 
 async def test_order_template_and_new_customer_require_explicit_opt_in(feature_demo):
@@ -93,10 +88,10 @@ async def test_orders_reuse_existing_and_new_customers_and_record_each_write(fea
     assert page.status_code == 200 and "Ready: 5" in page.text and "Failed: 0" in page.text
     assert snapshot(sessions) == (orders, customers)
     assert "Related records to create: 1" in page.text
-    result = await apply_changes(client, page)
+    result = await apply_import(client, page)
     assert "Related records created: 1" in result.text
     assert "Succeeded: 5" in result.text and "Failed: 0" in result.text
-    assert (await apply_changes(client, page)).status_code == 400
+    assert (await confirm_import(client, page)).status_code == 400
     updated, people = snapshot(sessions)
     assert people[:-1] == customers and people[-1][1:] == tuple(NEW[-2:])
     assert updated[: len(orders)] == orders
@@ -132,7 +127,7 @@ async def test_order_import_rejects_bad_links_and_invalid_orders_before_creating
     page = await preview(client, rows + [["", "ok", "15", first, "", "", ""]], **CREATE_BOTH)
     assert "Failed: 6" in page.text and "Ready: 1" in page.text
     assert snapshot(sessions) == initial
-    assert "Succeeded: 1" in (await apply_changes(client, page)).text
+    assert "Succeeded: 1" in (await apply_import(client, page)).text
     orders, customers = snapshot(sessions)
     assert orders[:-1] == initial[0] and customers == initial[1]
     assert orders[-1][1:] == ("ok", Decimal("15"), int(first))
@@ -151,7 +146,7 @@ async def test_order_overwrite_preserves_blank_cells_and_never_reassigns_custome
     assert third.customer_id != first.customer_id
     page = await preview(client, rows, overwrite="true", **CREATE_BOTH)
     assert "Ready: 2" in page.text and "Failed: 2" in page.text
-    assert "Succeeded: 2" in (await apply_changes(client, page)).text
+    assert "Succeeded: 2" in (await apply_import(client, page)).text
     updated, people = snapshot(sessions)
     assert people == customers and updated[2:] == orders[2:]
     assert updated[0] == (first.id, "packed", first.total, first.customer_id)
@@ -192,15 +187,15 @@ async def test_related_import_is_bound_to_the_table_session_and_reviewed_flags(f
     initial = snapshot(sessions)
     page = await preview(client, [NEW], **CREATE_BOTH)
     assert "Ready: 1" in page.text
-    assert (await apply_changes(client, page, __csrf="invalid")).status_code == 403
-    assert (await apply_changes(client, page, create_related="true")).status_code == 422
-    assert (await apply_changes(client, page, path=PRODUCTS)).status_code == 400
+    assert (await confirm_import(client, page, __csrf="invalid")).status_code == 403
+    assert (await confirm_import(client, page, create_related="true")).status_code == 422
+    assert (await confirm_import(client, page, path=PRODUCTS)).status_code == 400
     assert (
-        await apply_changes(client, page, __confirmation=confirmation(page) + "x")
+        await confirm_import(client, page, __confirmation=confirmation(page) + "x")
     ).status_code == 400
     await login(client)
     fresh = await client.get(ORDERS)
-    assert (await apply_changes(client, page, __csrf=csrf(fresh))).status_code == 400
+    assert (await confirm_import(client, page, __csrf=csrf(fresh))).status_code == 400
     assert snapshot(sessions) == initial
 
 
@@ -228,7 +223,7 @@ async def test_import_checks_customer_permission_at_preview_and_apply(feature_de
     template = await client.get(ORDERS + "?template=csv")
     header, _ = read_sheet("orders.csv", template.content)
     assert header == (HEADER[:5] if permission == "create" else HEADER[:3])
-    assert (await apply_changes(client, page)).status_code == expected
+    assert (await confirm_import(client, page)).status_code == expected
     blocked = await preview(client, rows, **flags)
     assert blocked.status_code == expected
     assert "__confirmation" not in blocked.text and target.email not in blocked.text
@@ -256,7 +251,7 @@ async def test_order_links_check_every_customer_key_twice(feature_demo):
     assert first.email not in page.text and first.name not in page.text
     denied.clear()
     denied.add(resource.schema.record_key({"id": second.id}))
-    result = await apply_changes(client, page)
+    result = await apply_import(client, page)
     assert "Succeeded: 0" in result.text and "Failed: 1" in result.text
     assert second.email not in result.text and second.name not in result.text
     assert snapshot(sessions) == initial
@@ -284,7 +279,7 @@ async def test_changed_target_after_preview_prevents_creating_an_order(feature_d
         else:
             customer.name = "Changed since preview"
     initial = snapshot(sessions)
-    result = await apply_changes(client, page)
+    result = await apply_import(client, page)
     assert "Succeeded: 0" in result.text and "Failed: 1" in result.text
     assert snapshot(sessions) == initial
 
@@ -304,7 +299,7 @@ async def test_order_links_existing_customer_without_target_write_access(feature
         create="true",
     )
     assert "Ready: 1" in page.text
-    result = await apply_changes(client, page)
+    result = await apply_import(client, page)
     assert "Succeeded: 1" in result.text
     orders, customers = snapshot(sessions)
     assert orders[:-1] == initial[0] and customers == initial[1]
@@ -317,6 +312,6 @@ async def test_duplicate_email_cannot_modify_or_silently_link_an_existing_custom
     existing = initial[1][0]
     page = await preview(client, [[*NEW[:-1], existing.email]], **CREATE_BOTH)
     assert "Ready: 1" in page.text
-    result = await apply_changes(client, page)
+    result = await apply_import(client, page)
     assert "Succeeded: 0" in result.text and "Failed: 1" in result.text
     assert snapshot(sessions) == initial

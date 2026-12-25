@@ -117,9 +117,16 @@ RUSSIAN = {
     "Value copied": "Значение скопировано",
     "Copy the selected value with Ctrl+C or ⌘C.": "Скопируйте выделенное значение: Ctrl+C или ⌘C.",
     "Import data": "Загрузить данные",
+    "Data import": "Импорт данных",
     "Preview changes": "Предпросмотр",
     "Apply changes ({count})": "Применить изменения ({count})",
+    "After confirmation, the import runs as a background job.": (
+        "После подтверждения импорт запустится в фоновом режиме."
+    ),
     "Import results": "Результаты загрузки",
+    "Write interrupted. Check the record before importing it again.": (
+        "Сохранение прервано. Проверьте запись перед повторным импортом."
+    ),
     "Choose another file": "Выбрать другой файл",
     "CSV template": "Шаблон CSV",
     "XLSX template": "Шаблон XLSX",
@@ -152,6 +159,7 @@ RUSSIAN = {
         "Подтверждение сохранит все готовые строки на всех страницах, включая скрытые фильтром."
     ),
     "Search rows, keys, fields or values": "Строка, ключ, поле или значение",
+    "Search rows or results": "Строка или результат",
     "Filter by result": "Фильтр по результату",
     "To create": "К созданию",
     "To update": "К обновлению",
@@ -217,6 +225,84 @@ RUSSIAN = {
     "Selected records: {count}": "Выбрано записей: {count}",
     "Succeeded: {count}": "Успешно: {count}",
     "Failed: {count}": "С ошибкой: {count}",
+    "Delete all matching records": "Удалить все подходящие записи",
+    "All matching records": "Все записи по фильтру",
+    "Background jobs": "Фоновые задачи",
+    "Background job": "Фоновая задача",
+    "Confirm background job": "Подтвердите запуск фоновой задачи",
+    "Matching records: {count}": "Подходящих записей: {count}",
+    (
+        "The job includes all matching records across all pages, "
+        "regardless of which boxes are checked."
+    ): ("В задачу войдут все подходящие записи со всех страниц независимо от отметок в таблице."),
+    "No filters are applied. This action affects the entire table.": (
+        "Фильтры не заданы. Действие затронет всю таблицу."
+    ),
+    "Deletion is permanent. Database cascade rules also apply.": (
+        "Удаление необратимо. Действуют правила каскадного удаления базы данных."
+    ),
+    "Each record is processed separately. Cancelling the job keeps changes already saved.": (
+        "Каждая запись обрабатывается отдельно. При отмене задачи внесённые изменения сохранятся."
+    ),
+    "Start job": "Запустить задачу",
+    "Status": "Статус",
+    "Preparing selection": "Подготовка выборки",
+    "Running": "Выполняется",
+    "Paused": "На паузе",
+    "Completed": "Завершена",
+    "Cancelled": "Отменена",
+    "Interrupted": "Прервана",
+    "Selection changed": "Выборка изменилась",
+    "Pausing": "Переход на паузу",
+    "Cancelling": "Отмена задачи",
+    "Prepared": "Подготовлено",
+    "Processed": "Обработано",
+    "Succeeded": "Успешно",
+    "Failed": "С ошибкой",
+    "Remaining": "Осталось",
+    "Pause": "Приостановить",
+    "Resume": "Продолжить",
+    "Cancel job": "Отменить задачу",
+    "Retry failed records": "Повторить для записей с ошибками",
+    "Download errors (CSV)": "Скачать ошибки (CSV)",
+    "Refresh": "Обновить",
+    "The job was interrupted. Resuming may repeat the last batch. Check the saved changes first.": (
+        "Задача прервана. При продолжении последняя группа записей может быть обработана "
+        "повторно. Сначала проверьте сохранённые изменения."
+    ),
+    "The import was interrupted. Resume to process the remaining rows.": (
+        "Импорт прерван. Нажмите «Продолжить», чтобы обработать оставшиеся строки."
+    ),
+    (
+        "Rows with an unknown outcome ({count}) will not be retried. "
+        "Check these records before importing them again."
+    ): (
+        "Строки с неизвестным результатом ({count}) не обрабатываются повторно. "
+        "Проверьте эти записи перед новым импортом."
+    ),
+    "The matching records changed. No changes were saved. Review the selection and start again.": (
+        "Выборка изменилась. Изменения не сохранены. Проверьте выборку и запустите задачу заново."
+    ),
+    "You can leave this page and check progress under Background jobs.": (
+        "Страницу можно закрыть. Следить за выполнением можно в разделе «Фоновые задачи»."
+    ),
+    "Could not update progress. Refresh the page to try again.": (
+        "Не удалось получить статус задачи. Обновите страницу, чтобы повторить попытку."
+    ),
+    "No background jobs yet": "Фоновых задач пока нет",
+    "No jobs to display on this page": "На этой странице нет доступных задач",
+    "Choose All matching records in the bulk actions menu to start a job.": (
+        "Чтобы запустить задачу, выберите «Все записи по фильтру» в меню массовых действий."
+    ),
+    "Invalid job selection.": "Некорректная выборка для фоновой задачи.",
+    "The matching records changed. Review the selection again.": (
+        "Подходящие записи изменились. Проверьте выборку ещё раз."
+    ),
+    "Background job not found.": "Фоновая задача не найдена.",
+    "This job has changed. Refresh and try again.": (
+        "Задача изменилась. Обновите страницу и повторите попытку."
+    ),
+    "The background job could not start.": "Не удалось запустить фоновую задачу.",
     "Bulk actions": "Массовые действия",
     "Bulk action results": "Результат массового действия",
     "Confirm bulk action": "Подтвердите массовое действие",

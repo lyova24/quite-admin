@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from starlette.exceptions import HTTPException
@@ -12,7 +12,13 @@ from starlette.requests import Request
 from .._validation import validate_payload
 from ..activity import sensitive_name
 from ..concurrency import StaleRecord
-from ..errors import AdminError, NotFound, ValidationError
+from ..errors import AdminError, Conflict, NotFound, ValidationError
+from ..storage import Document, StorageError
+from .worker import related_kind
+
+
+class _UncertainCreate(Conflict):
+    """The create call might have committed without returning a record."""
 
 
 @dataclass(frozen=True)
@@ -225,10 +231,35 @@ class ImportRelationViews:
         )
         return _Plan(links, diff, digest)
 
-    async def _create_import_target(self, request, link):
+    async def _create_for_import(self, resource, values, payload, selections):
+        # A connection or service can fail after committing an INSERT. Known
+        # rejections are safe to retry, an unknown outcome is not.
+        try:
+            return await self._save_record(resource, values, payload, selections, creating=True)
+        except (Conflict, ValidationError, NotFound):
+            raise
+        except Exception as exc:
+            raise _UncertainCreate() from exc
+
+    async def _create_import_target(self, request, link, reservation):
         target = link.relation.target
         child = _target_request(request, target)
-        status = 200
+        status = 500
+
+        async def create():
+            # Reserve only after permission checks and before_write hooks pass.
+            nonlocal reservation
+            reservation = await self.storage.save_document(reservation)
+            try:
+                return await self._create_for_import(target, link.changes, link.payload, {})
+            except _UncertainCreate:
+                raise
+            except AdminError:
+                await self.storage.delete_document(
+                    reservation.key, expected_revision=reservation.revision
+                )
+                raise
+
         try:
             if not await self._can_import_target(child, target) or not await self._allowed(
                 child, target, "create"
@@ -242,37 +273,56 @@ class ImportRelationViews:
                 link.changes,
                 {},
                 None,
-                lambda: self._save_record(target, link.changes, link.payload, {}, creating=True),
+                create,
             )
-            return target.schema.record_key(saved)
+            status = 200
+            return target.schema.record_key(saved), reservation
         except (AdminError, HTTPException) as exc:
             status = exc.status_code
-            raise
-        except Exception:
-            status = 500
             raise
         finally:
             await self._record_activity(child.scope["state"], status)
 
-    async def _save_import_relations(self, request, plan, cache):
+    async def _materialize_import_target(self, request, link, job, row):
+        # A target can occur in multiple batches, on either side of a restart.
+        target = link.relation.target
+        identity = self._fingerprint((target.slug, link.changes))
+        kind = related_kind(job)
+        key = f"{kind}:{identity}"
+        saved = await self.storage.get_document(key)
+        if saved:
+            if saved.owner != job.owner or saved.kind != kind:
+                raise StorageError()
+            token = saved.payload.get("token")
+            if not token:
+                raise _UncertainCreate()
+            if saved.payload["revision"] != await self._import_target_revision(
+                request, target, token
+            ):
+                raise StaleRecord()
+            return token
+
+        # Reserve before creating. If interrupted after INSERT, never guess
+        # whether a matching customer is safe to create again or to link.
+        token, reserved = await self._create_import_target(
+            request, link, Document(key, kind, job.owner, {})
+        )
+        row["related"] = row.get("related", 0) + 1
+        revision = await self._import_target_revision(request, target, token)
+        await self.storage.save_document(
+            replace(reserved, payload={"token": token, "revision": revision}),
+            expected_revision=reserved.revision,
+        )
+        return token
+
+    async def _save_import_relations(self, request, plan, job, row):
         selections = {}
         for link in plan.links:
             target = link.relation.target
-            token, revision = link.token, link.revision
-            identity = self._fingerprint((target.slug, link.changes)) if not token else None
-            if identity is not None and identity not in cache:
-                token = await self._create_import_target(request, link)
-                # Retain the committed ID even if the permission-checked read
-                # fails. Another row must not create that customer a second time.
-                cache[identity] = token, None
-                revision = await self._import_target_revision(request, target, token)
-                cache[identity] = token, revision
-            else:
-                if identity is not None:
-                    token, revision = cache[identity]
-                if not revision or revision != await self._import_target_revision(
-                    request, target, token
-                ):
-                    raise StaleRecord()
+            token = link.token
+            if not token:
+                token = await self._materialize_import_target(request, link, job, row)
+            elif link.revision != await self._import_target_revision(request, target, token):
+                raise StaleRecord()
             selections[link.relation.name] = [target.schema.parse_key(token)]
         return selections
