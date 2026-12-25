@@ -1,0 +1,74 @@
+{% extends "quite_admin/base.html" %}
+{% from "quite_admin/_ui.html" import csrf_input with context %}
+{% block title %}{{ heading }} · {{ resource.label }} · {{ title }}{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ back_url }}">← {{ resource.label }}</a>
+<div class="page-heading"><h1>{{ heading }}</h1></div>
+{% if not rows %}
+{% include 'quite_admin/_import_form.html' %}
+{% else %}
+<p role="status" class="import-summary">
+  {% if applied %}<strong>{{ t('Succeeded: {count}', count=ready) }}</strong>
+  {% else %}<strong>{{ t('Ready: {count}', count=ready) }}</strong>
+    <span>{{ t('To create: {count}', count=creating_count) }}</span>
+    <span>{{ t('To update: {count}', count=ready-creating_count) }}</span>
+    <span>{{ t('Skipped: {count}', count=skipped) }}</span>
+    <span>{{ t('Unchanged: {count}', count=unchanged) }}</span>{% endif %}
+  {% if related_count %}<span>{{ t('Related records created: {count}' if applied else 'Related records to create: {count}', count=related_count) }}</span>{% endif %}
+  <span{% if failed %} class="field-error"{% endif %}>{{ t('Failed: {count}', count=failed) }}</span>
+</p>
+{% if browser_rows %}<div data-import-browser data-applied="{{ 'true' if applied else 'false' }}" data-rows='{{ browser_rows|tojson }}' data-messages='{{ browser_messages|tojson }}'>{% endif %}
+<div class="panel table-scroll import-results">
+<table aria-label="{{ heading }}">
+  <thead><tr><th scope="col">{{ t('Row') }}</th><th scope="col">{{ keys|join(' · ') }}</th>
+    {% if not applied %}<th scope="col">{{ t('Field changes') }}</th>{% endif %}<th scope="col">{{ t('Result') }}</th>
+  </tr></thead>
+  <tbody>
+    {% for row in rows[:page_size] %}
+    <tr>
+      <td class="record-id" data-label="{{ t('Row') }}">{{ row.number }}</td><td data-label="{{ keys|join(' · ') }}">{{ row.label or '—' }}</td>
+      {% if not applied %}
+      <td>{% for field, before, after in row.diff %}<div class="import-diff">
+        <strong>{{ field }}</strong>
+        <span class="muted"><span class="sr-only">{{ t('Before') }} </span>{{ before }}</span>
+        <span aria-hidden="true">→</span>
+        <span><span class="sr-only">{{ t('After') }} </span>{{ after }}</span>
+      </div>{% else %}—{% endfor %}</td>
+      {% endif %}
+      <td class="{{ 'field-error' if row.error else 'import-ready' if row.ready else 'muted' }}">{{ row.message }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if browser_rows %}
+<noscript>
+  {% for page in rows[page_size:]|batch(page_size) %}
+  <details class="import-fallback"><summary>{{ t('Rows {start}–{end} of {total}', start=loop.index*page_size + 1, end=loop.index*page_size + page|length, total=rows|length) }}</summary>
+    {% for row in page %}
+      <p><strong>{{ t('Row') }} {{ row.number }} · {{ row.label or '—' }} · {{ row.message }}</strong>
+      {% for field, before, after in row.diff %}<br>{{ field }} · {{ before }} → {{ after }}{% endfor %}</p>
+    {% endfor %}
+  </details>
+  {% endfor %}
+</noscript>
+</div>
+{% endif %}
+{% if confirmation %}
+{% if browser_rows %}<p class="field-help"><strong>{{ t('Confirmation applies to all ready rows on every page, even when filtered.') }}</strong></p>{% endif %}
+{% if related_count %}<p class="field-help">{{ t('Related records are saved first. They remain saved if the main record fails.') }}</p>{% endif %}
+<p class="field-help">{{ t('Each record is processed separately. Successful changes remain saved if another record fails.') }}</p>
+<form method="post" class="button-group">
+  {{ csrf_input() }}<input type="hidden" name="__confirmation" value="{{ confirmation }}">
+  <button class="button primary" type="submit">{{ t('Apply changes ({count})', count=ready) }}</button>
+  <a class="button secondary" href="{{ import_url }}">{{ t('Choose another file') }}</a>
+  <a class="button secondary" href="{{ back_url }}">{{ t('Cancel') }}</a>
+</form>
+{% else %}
+<p class="button-group">
+  <a class="button primary" href="{{ back_url }}">{{ t('Back to records') }}</a>
+  <a class="button secondary" href="{{ import_url }}">{{ t('Choose another file') }}</a>
+</p>
+{% endif %}
+{% endif %}
+{% endblock %}

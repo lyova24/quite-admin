@@ -91,6 +91,8 @@ For reflection, use `admin.configure("table_name", options=...)` without a model
 | `expose_sensitive_fields` | Explicit exceptions to automatic secret-name hiding; `exclude` still wins |
 | `writable_protected_fields` | Explicit exceptions to automatic service/privilege-field protection |
 | `group` | Optional nonempty group label for the Home catalog, table search and database schema |
+| `import_fields` | Writable scalar fields for [CSV and XLSX imports](exports.md#import-data). The default `()` disables imports |
+| `import_relations` | Maps each allowed [relationship](exports.md#import-related) to the target fields available when creating related records. Disabled by default |
 | `list_editable` | `None` enables eligible displayed fields, a tuple selects fields, `()` disables inline edits |
 | `pagination` | `"offset"` for numbered pages or `"cursor"` for count-free traversal |
 | `show_total` | `True` by default. Set to `False` to skip the total on numbered pages |

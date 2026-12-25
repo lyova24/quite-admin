@@ -5,6 +5,7 @@ import {Store} from '../demo/store.mjs';
 import {filterActivity, activityPage} from '../demo/activity.mjs';
 import {csv, matchingRows, listWindow, exportColumns, listCell} from '../demo/listing.mjs';
 import {recordKey} from '../demo/store.mjs';
+import {applyImport, canImport, importPage, importRow, previewImport} from '../demo/imports.mjs';
 import {valueModel, renderValue, escapeHTML} from '../demo/values.mjs';
 const seed = JSON.parse(await readFile(new URL('../build/docs/demo/seed.json',import.meta.url)));
 
@@ -192,4 +193,188 @@ test('related CSV uses stable aligned one-hop values and preserves one row per s
   assert.ok(result.includes('"'+expected+'"'));
   assert.throws(()=>csv(collection,[row],['api_key'],store),/valid export columns/);
   assert.throws(()=>csv(collection,[row],['tags.api_key'],store),/valid export columns/);
+});
+
+const sheet = ([header, ...data]) =>
+  [header.map(name => 'products.' + name), ...data].map((cells, index) => ({number:index + 1, cells}));
+
+test('spreadsheet edits compare values by key and save only validated, still-current rows', () => {
+  const store = new Store(seed);
+  const original = structuredClone(store.snapshot());
+  const rows = previewImport(store, 'products', sheet([
+    ['stock', 'id', 'price', 'active'],
+    ['150', '1', '19.50', 'FALSE'],
+    ['38', '2', '42', '1'],
+    ['89', '3', '15.99', '0'],
+    ['-1', '4', '1.234', 'true'],
+    ['1', '5', 'invalid\n"multi-line"', '0'],
+    ['1', '6', '12', 'true'],
+    ['1', '06', '12', 'true'],
+    ['1', '7', ''],
+    ['1', '999', '42', '0'],
+  ]), {overwrite:true});
+  assert.deepEqual(store.snapshot(), original);
+  assert.deepEqual(rows.slice(0, 3).map(row => row.status), ['ready','unchanged','ready']);
+  assert.deepEqual(rows[0].changes.map(item => [item.before,item.after]),
+    [['124','150'],['18.00','19.50'],['true','false']]);
+  assert.equal(rows[3].fields, 'products.stock, products.price');
+  assert.deepEqual(rows.slice(4).map(row => row.message), [
+    'Invalid values in {fields}', 'Duplicate key', 'Duplicate key',
+    'Wrong number of columns', 'Record missing or unavailable',
+  ]);
+  store.save('products', rows[2].key, {stock:'1'}, {});
+  const results = applyImport(store, 'products', rows);
+  assert.deepEqual(results.map(item => item.status), ['saved', 'conflict']);
+  assert.equal(store.record('products', rows[2].key).values.stock, '1');
+  assert.equal(store.record('products', rows[0].key).values.price, '19.50');
+  assert.deepEqual(store.activity.slice(0, 2).map(event => event.status_code), [409,200]);
+  assert.deepEqual(store.activity[1].changes.map(change => change.name), ['price', 'stock', 'active']);
+});
+
+test('spreadsheet imports reject malformed, oversized and restricted sheets before writing', () => {
+  const store = new Store(seed);
+  assert.deepEqual(Object.values(store.state).filter(canImport).map(c => c.slug).sort(), ['orders','products']);
+  const parse = (header, count = 1) => previewImport(store, 'products',
+    sheet([header, ...Array(count).fill(['1','2'])]));
+  for (const header of [['id'], ['stock'], ['id','attributes'], ['id','price','price'], ['id','__proto__'], ['id','tags']])
+    assert.throws(() => parse(header), /header/);
+  assert.throws(() => previewImport(store, 'products',
+    [{number:1,cells:['id','stock']}, {number:2,cells:['1','2']}]), /header/);
+  assert.throws(() => parse(['id','stock'], 0), /10,000/);
+  assert.throws(() => parse(['id','stock'], 10001), /10,000/);
+  assert.equal(parse(['id','stock'], 10000).length, 10000);
+  assert.throws(() => previewImport(store, 'demo_accounts', []), /not permitted/);
+  const rows = previewImport(store, 'products', sheet([['id','stock'], ['1','2']]), {overwrite:true});
+  store.collection('products').canEdit = false;
+  assert.throws(() => applyImport(store, 'products', rows), /not permitted/);
+  assert.equal(store.record('products', rows[0].key).values.stock, '124');
+});
+
+test('import flags independently protect new and existing records and cannot be replayed', () => {
+  const store = new Store(seed);
+  const records = sheet([
+    ['id','name','category','price','stock','active'],
+    ['1','New name','','21.95','',''],
+    ['','Travel mug','Kitchen','15.50','',''],
+    ['','Beach bag','Accessories','9.99','42','false'],
+    ['999','Unknown','Other','50','30','false'],
+    ['','','','','','false'],
+  ]);
+  const preview = options => previewImport(store, 'products', records, options);
+  const unapproved = preview();
+  assert.deepEqual(unapproved.map(row => row.status), ['skipped','skipped','skipped','invalid','skipped']);
+  assert.deepEqual(applyImport(store, 'products', unapproved), []);
+  const rows = preview({create:true});
+  assert.deepEqual(rows.map(row => row.status), ['skipped','ready','ready','invalid','invalid']);
+  assert.equal(rows[3].message, 'Record missing or unavailable');
+  assert.equal(rows[4].fields, 'products.name, products.category, products.price');
+  const results = applyImport(store, 'products', rows);
+  assert.throws(() => applyImport(store, 'products', rows), /expired or invalid/);
+  assert.throws(() => applyImport(store, 'products', structuredClone(rows)), /expired or invalid/);
+  const products = store.collection('products').records;
+  assert.equal(products.length, 10);
+  assert.equal(products[0].values.name, 'Everyday notebook');
+  const [mug,bag] = results.map(row => store.record('products', row.key).values);
+  assert.deepEqual([mug.name,mug.stock,mug.active], ['Travel mug','0','true']);
+  assert.deepEqual([bag.name,bag.stock,bag.active], ['Beach bag','42','false']);
+  assert.notEqual(mug.id, bag.id);
+  assert.equal(store.activity[0].action, 'create');
+  const updates = preview({overwrite:true});
+  assert.deepEqual(updates.map(row => row.status), ['ready','skipped','skipped','invalid','skipped']);
+  applyImport(store, 'products', updates);
+  const first = store.collection('products').records[0].values;
+  assert.deepEqual([first.name,first.category,first.price,first.stock,first.active],
+    ['New name','Stationery','21.95','124','true']);
+});
+
+test('blank cells clear writable text only with explicit permission and still require valid numbers', () => {
+  const store = new Store(seed);
+  const records = sheet([['id','category','stock'], ['1','','124'], ['2','Other','']]);
+  const preview = options => previewImport(store, 'products', records, options);
+  assert.throws(() => preview({clear_empty:true}), /Allow updates/);
+  assert.deepEqual(preview({overwrite:true}).map(row => row.status), ['unchanged','ready']);
+  const rows = preview({overwrite:true, clear_empty:true});
+  assert.deepEqual(rows.map(row => row.status), ['ready','invalid']);
+  assert.equal(rows[1].fields, 'products.stock');
+  applyImport(store, 'products', rows);
+  const [first,second] = store.collection('products').records;
+  assert.equal(first.values.category, '');
+  assert.equal(second.values.category, 'Kitchen');
+  assert.equal(second.values.stock, '38');
+  store.collection('products').canCreate = false;
+  assert.throws(() => preview({create:true}), /not permitted/);
+});
+
+test('both demo templates contain just the qualified columns permitted in each import', async () => {
+  const columns = {
+    products:'products.id,products.name,products.category,products.price,products.stock,products.active',
+    orders:'orders.id,orders.status,orders.total,orders.customer_id,customers.id,customers.name,customers.email',
+  };
+  for (const [slug, header] of Object.entries(columns)) {
+    const file = new URL('../build/docs/demo/' + slug + '-template.csv', import.meta.url);
+    assert.equal(await readFile(file, 'utf8'), '\uFEFF' + header + '\r\n');
+    for (const language of ['en','ru']) {
+      const form = seed.importForms[language][slug];
+      assert.ok(form.includes('href="' + slug + '-template.csv"'));
+      assert.ok(form.includes('href="' + slug + '-template.xlsx"'));
+      assert.equal(form.includes('name="create_related"'), slug === 'orders');
+    }
+  }
+});
+
+test('the 10,000-row demo preview renders one page but commits every ready record once', () => {
+  const store = new Store(seed);
+  const records = sheet([
+    ['id','name','category','price'],
+    ...Array.from({length:10000}, (_,i) => ['', 'Item ' + i, 'Accessories', '2.75']),
+  ]);
+  const rows = previewImport(store, 'products', records, {create:true});
+  const t = text => text, view = {t, e:escapeHTML, back:'#', heading:'Import'};
+  const html = importPage(store.collection('products'), {rows}, view);
+  assert.match(html, /data-import-browser data-applied="false"/);
+  assert.match(html, /Confirmation applies to all ready rows/);
+  assert.equal(html.match(/<td class="record-id"/g).length, 25);
+  assert.doesNotMatch(html, /Item 9999/);
+  const [, , status, message, diff] = importRow(rows.at(-1), 'products', t, false);
+  assert.equal(status, 'create');
+  assert.equal(message, 'Ready to create');
+  assert.deepEqual(diff[0], ['products.name', '—', 'Item 9999']);
+  const results = applyImport(store, 'products', rows);
+  assert.equal(new Set(results.map(row => row.key)).size, 10000);
+  assert.equal(store.collection('products').records.at(-1).values.name, 'Item 9999');
+  assert.equal(store.activity.length, 200);
+  const report = importPage(store.collection('products'), {rows:results, applied:true}, view);
+  assert.match(report, /data-import-browser data-applied="true"/);
+  assert.equal(report.match(/<td class="record-id"/g).length, 25);
+  assert.doesNotMatch(report, /Confirmation applies to all ready rows/);
+  assert.deepEqual(importRow(results.at(-1), 'products', t, true).slice(2), ['saved','Created',[]]);
+});
+
+test('bulk order writes preserve all inverse links, check unique email and isolate failed rows', () => {
+  const store = new Store(seed);
+  const header = ['orders.id','orders.total','orders.customer_id','customers.name','customers.email'];
+  const records = [
+    {number:1, cells:header},
+    ...Array.from({length:100}, (_,i) => ({number:i+2, cells:['','2.75','','New customer','new@example.com']})),
+    {number:102, cells:['','3.50','','Other name','new@example.com']},
+    {number:103, cells:['','4.50','1','','']},
+  ];
+  const options = {create:true, create_related:true};
+  const rows = previewImport(store, 'orders', records, options);
+  const customers = store.collection('customers');
+  const existingLinks = [...customers.records[0].links.orders];
+  const count = customers.records.length;
+  const results = applyImport(store, 'orders', rows);
+  assert.equal(customers.records.length, count + 1);
+  assert.deepEqual(customers.records.at(-1).links.orders, results.slice(0,100).map(row => row.key));
+  assert.deepEqual(customers.records[0].links.orders, [...existingLinks, results[101].key]);
+  assert.equal(results[100].message, 'The operation conflicts with a database constraint.');
+  assert.equal(results[101].status, 'saved');
+  const blocked = previewImport(store, 'orders', [records[0],
+    {number:2, cells:['','1','','Uncommitted','uncommitted@example.com']}], options);
+  store.collection('orders').canCreate = false;
+  assert.equal(applyImport(store, 'orders', blocked)[0].status, 'invalid');
+  assert.equal(customers.records.length, count + 1);
+  assert.equal(store.activity[0].outcome, 'failure');
+  assert.equal(store.activity[1].collection, 'orders');
 });

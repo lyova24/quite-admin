@@ -233,6 +233,9 @@ class ListingViews:
                 request, resource, columns, result.records, row_keys=row_keys, return_to=return_to
             ),
             bulk_actions=bulk_actions,
+            can_import=permissions["edit"]
+            and permissions["view"]
+            and self._import_enabled(resource),
             inline_endpoint=inline_endpoint,
             display_row=resource._row_formatter(visible, deferred=deferred),
             form_messages=self._form_messages(),

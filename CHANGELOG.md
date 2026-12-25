@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0 — Unreleased
+
+- Enable CSV and XLSX imports with `ModelOptions.import_fields` and optional `import_relations`. Download templates with table-prefixed headers. Creation, updates, clearing fields and related record creation each require explicit consent. Try importing products or orders with customers in the examples and browser demo.
+- Review up to 10,000 import rows in pages of 25. Search changes, jump to errors and check the number of distinct new related records. Confirmation covers all ready rows across pages and filters.
+
 ## 0.9.7 — 2026-12-24
 
 - Prepare label fields and filter controls once per list, reuse formatted cells and generate each row key once.

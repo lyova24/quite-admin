@@ -116,6 +116,100 @@ RUSSIAN = {
     "Copy": "Копировать",
     "Value copied": "Значение скопировано",
     "Copy the selected value with Ctrl+C or ⌘C.": "Скопируйте выделенное значение: Ctrl+C или ⌘C.",
+    "Import data": "Загрузить данные",
+    "Preview changes": "Предпросмотр",
+    "Apply changes ({count})": "Применить изменения ({count})",
+    "Import results": "Результаты загрузки",
+    "Choose another file": "Выбрать другой файл",
+    "CSV template": "Шаблон CSV",
+    "XLSX template": "Шаблон XLSX",
+    "CSV or XLSX file": "Файл CSV или XLSX",
+    "Download a template and fill it in. Remove columns you do not want to change.": (
+        "Скачайте шаблон и заполните его. Удалите столбцы, которые не хотите менять."
+    ),
+    "Keep the key columns and at least one field to update.": (
+        "Оставьте столбцы ключа и хотя бы одно поле для обновления."
+    ),
+    "Required key columns": "Обязательные столбцы ключа",
+    "Available columns": "Доступные столбцы",
+    "Up to 10,000 rows and 768 KiB. Use UTF-8 for CSV or the first sheet of an XLSX workbook.": (
+        "До 10 000 строк и 768 КиБ. Для CSV используйте UTF-8, для XLSX — первый лист книги."
+    ),
+    (
+        "Keys match existing records across the entire table, including rows outside the current "
+        "filters. Preview before saving."
+    ): (
+        "Записи ищутся по ключу во всей таблице, в том числе за пределами текущих фильтров. "
+        "Перед сохранением проверьте изменения."
+    ),
+    "Related records to create: {count}": "Создать связанных записей: {count}",
+    "Related records created: {count}": "Создано связанных записей: {count}",
+    "Related records are saved first. They remain saved if the main record fails.": (
+        "Связанные записи сохраняются первыми. Если основная запись не сохранится, "
+        "связанные записи останутся в базе."
+    ),
+    "Confirmation applies to all ready rows on every page, even when filtered.": (
+        "Подтверждение сохранит все готовые строки на всех страницах, включая скрытые фильтром."
+    ),
+    "Search rows, keys, fields or values": "Строка, ключ, поле или значение",
+    "Filter by result": "Фильтр по результату",
+    "To create": "К созданию",
+    "To update": "К обновлению",
+    "Skipped": "Пропущенные",
+    "Errors": "С ошибками",
+    "Saved": "Сохранённые",
+    "Errors only": "Только ошибки",
+    "Page": "Страница",
+    "Rows {start}–{end} of {total}": "Строки {start}–{end} из {total}",
+    "No matching rows": "Подходящих строк нет",
+    "Preview too large. Split the file into smaller parts.": (
+        "Предпросмотр слишком большой. Разделите файл на несколько частей."
+    ),
+    "Import permissions": "Разрешения на загрузку",
+    "Allow creating new records": "Разрешить создание записей",
+    "Allow creating related records": "Разрешить создание связанных записей",
+    "Allow updating existing records": "Разрешить обновление существующих записей",
+    "Allow empty cells to clear fields": "Разрешить очистку полей пустыми ячейками",
+    "Allow updates before clearing fields.": "Сначала разрешите обновление записей.",
+    "Allow creating new records first.": "Сначала разрешите создание записей.",
+    "Allow creating related records first.": "Сначала разрешите создание связанных записей.",
+    "Leave the key empty for new records.": "Для новых записей оставьте ключ пустым.",
+    "Empty cells keep existing values unless you allow clearing fields.": (
+        "Пустые ячейки сохраняют прежние значения, пока вы не разрешите очистку полей."
+    ),
+    "For a new record, enter the related ID or fill in the related fields without an ID.": (
+        "Для новой записи укажите ключ связанной записи или заполните её поля без ключа."
+    ),
+    "Existing record skipped": "Существующая запись пропущена",
+    "New record skipped": "Новая запись пропущена",
+    "Invalid related record.": "Проверьте данные связанной записи.",
+    "Cannot change links to existing records.": "Нельзя менять связи существующих записей.",
+    "Ready: {count}": "Готово: {count}",
+    "To create: {count}": "Создать: {count}",
+    "To update: {count}": "Обновить: {count}",
+    "Skipped: {count}": "Пропущено: {count}",
+    "Created": "Создано",
+    "Updated": "Обновлено",
+    "Unchanged: {count}": "Без изменений: {count}",
+    "Row": "Строка",
+    "Ready to create": "К созданию",
+    "Ready to update": "К обновлению",
+    "Unchanged": "Без изменений",
+    "Invalid key": "Некорректный ключ",
+    "Duplicate key": "Повторяющийся ключ",
+    "Wrong number of columns": "Неверное количество столбцов",
+    "Record missing or unavailable": "Запись не найдена или недоступна",
+    "Invalid values in {fields}": "Некорректные значения полей {fields}",
+    "Record changed since preview": "Запись изменилась после предпросмотра",
+    "Import between 1 and 10,000 rows of data.": "Загрузите от 1 до 10 000 строк данных.",
+    "Spreadsheet too large.": "Таблица превышает допустимый размер.",
+    "Check the header. Include each column only once.": (
+        "Проверьте заголовок. Укажите каждый столбец только один раз."
+    ),
+    "Invalid CSV or XLSX file.": "Некорректный файл CSV или XLSX.",
+    "Preview expired or invalid. Upload the file again.": (
+        "Предпросмотр устарел или недействителен. Загрузите файл заново."
+    ),
     "Delete selected records": "Удалить выбранные записи",
     "Selected record": "Выбранная запись",
     "Select record": "Выбрать запись",

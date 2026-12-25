@@ -175,6 +175,7 @@ structlog, Loguru и picologging не становятся обязательн�
 | `quite_admin.login_throttled` | WARNING | `status_code` |
 | `quite_admin.logout` | INFO | `status_code` |
 | `quite_admin.record_created` | INFO | `collection`, `status_code` |
+| `quite_admin.import_failed` | WARNING | `collection`, `error_type` |
 | `quite_admin.record_updated` | INFO | `collection`, `status_code` |
 | `quite_admin.record_deleted` | INFO | `collection`, `status_code` |
 | `quite_admin.record_conflict` | WARNING | `collection`, `status_code` |

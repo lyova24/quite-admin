@@ -330,6 +330,7 @@ fast_admin.configure(
     "entries",
     options=ModelOptions(
         list_fields=("id", "name", "count", "active", "customer_id"),
+        import_fields=("count",),
         pagination="cursor",
         partial_navigation=True,
     ),

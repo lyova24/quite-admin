@@ -8,6 +8,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -78,6 +79,18 @@ class Product(Base):
     tags: Mapped[list[Tag]] = relationship(secondary=product_tags, back_populates="products")
 
 
+class ProductValues(BaseModel):
+    # Other model fields still use their regular form parsers and permissions.
+    model_config = ConfigDict(extra="allow")
+    price: Decimal | None = Field(default=None, ge=0, max_digits=10, decimal_places=2)
+    stock: int | None = Field(default=None, ge=0, le=2_147_483_647)
+
+
+class OrderValues(BaseModel):
+    model_config = ConfigDict(extra="allow")
+    total: Decimal | None = Field(default=None, max_digits=10, decimal_places=2)
+
+
 class Order(Base):
     __tablename__ = "orders"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -128,7 +141,14 @@ def make_demo():
     admin.register(
         Order,
         options=ModelOptions(
-            group="Sales", record_label="id", readonly_fields=("created_at",), pagination="cursor"
+            group="Sales",
+            record_label="id",
+            readonly_fields=("created_at",),
+            pagination="cursor",
+            import_fields=("status", "total"),
+            create_schema=OrderValues,
+            update_schema=OrderValues,
+            import_relations={"customer": ("name", "email")},
         ),
     )
     admin.register(Tag, options=ModelOptions(group="Catalog"))
@@ -141,6 +161,9 @@ def make_demo():
         options=ModelOptions(
             group="Catalog",
             list_fields=("id", "name", "category", "price", "stock", "active"),
+            import_fields=("name", "category", "price", "stock", "active"),
+            create_schema=ProductValues,
+            update_schema=ProductValues,
             fields={"stock": FieldOptions(help_text="Available units in the warehouse.")},
             bulk_actions=(RecordAction("deactivate", "Deactivate products", deactivate_product),),
         ),

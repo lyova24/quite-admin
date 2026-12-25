@@ -191,6 +191,8 @@ class Rendering:
                 items.append({"label": self.gettext("Create record"), "url": None})
             elif template == "quite_admin/delete.html":
                 items.append({"label": self.gettext("Delete record"), "url": None})
+            elif template == "quite_admin/import.html":
+                items.append({"label": context["heading"], "url": None})
             elif template == "quite_admin/bulk.html":
                 items.append(
                     {

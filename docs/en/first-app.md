@@ -25,7 +25,7 @@ QUITE_ADMIN_PASSWORD='local-demo-only' uv run --script quickstart.py
 Alternatively, activate your Python virtual environment and use pip:
 
 ```bash
-pip install 'quite-admin[sqlalchemy,fastapi]>=0.9.0,<0.10' 'uvicorn>=0.30,<1'
+pip install 'quite-admin[sqlalchemy,fastapi]>=0.10.0,<0.11' 'uvicorn>=0.30,<1'
 QUITE_ADMIN_PASSWORD='local-demo-only' python quickstart.py
 ```
 

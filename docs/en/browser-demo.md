@@ -28,6 +28,7 @@ Follow the [interface tour](interface-tour.md) for screenshots and a complete wa
 | --- | --- |
 | Schedules | Open Create record to edit Date, Date and time or Time and use the calendar icon; existing records also demonstrate microseconds, nullable boolean, multiline TEXT and JSON |
 | Products | Edit a price/stock cell, save or cancel the inline dialog; switch Active directly in the list |
+| Import data | Download a [CSV or XLSX template](exports.md#import-data) in **Products** or try [creating orders with customers](exports.md#import-related) in **Orders**. [Review large files](exports.md#import-preview) by page and filter for errors. The demo processes the file locally without sending it to a server |
 | Field samples | Enum choices, UUID, numbers, URL/issue links, multiline and JSON previews, model defaults, read-only timestamps/binary values and an issue-key control with suggestions |
 | Field sample actions | Open a sample and run Publish sample or Archive sample; inspect the changed status and local activity history |
 | Folders | Search 36 candidates across pages; select a parent or children in a self-referencing 1:N tree, detach nullable links, and inspect read-only Samples |
@@ -71,7 +72,7 @@ The fixed demo store and its request transport run in JavaScript.
 | --- | --- |
 | Local before/after history, user/date filters and both views, including local record/bulk actions | Durable SQLite/PostgreSQL/MySQL storage, `quiteadmin_` tables, initialization and permissions/redaction; the Python example uses `history_level="audit"` to include authentication, exports and failed writes |
 | Cursor-style navigation over fictional records | Database keyset queries without COUNT/OFFSET and signed, expiring cursors |
-| Scalar/related CSV with column selection, current filters and sorting | XLSX, batched database relation queries and server export limits |
+| CSV export with scalar and related columns, current filters and sorting | XLSX export, batched database relation queries and server export limits |
 | Local checks for required values, choices, UUIDs, numeric bounds and relationship constraints; local rollback and stale-edit checks | Python parsers, Pydantic schemas, OperationHooks and atomic database writes |
 | View-only metadata, record action effects and bulk confirmation/results over local records | Server authorization on every request, Python action handlers and database transactions |
 | Read-only Demo accounts | Form-only password input, Pydantic validation, create/update application services and password hashing |

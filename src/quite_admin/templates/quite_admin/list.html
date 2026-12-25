@@ -1,6 +1,6 @@
 {% extends "quite_admin/_list_fragment.html" if list_fragment else "quite_admin/base.html" %}
 {% block title %}{{ resource.label }} · {{ title }}{% endblock %}
-{% from "quite_admin/_icons.html" import export_icon, bulk_icon %}
+{% from "quite_admin/_icons.html" import export_icon, bulk_icon, import_icon %}
 {% from "quite_admin/_filter_controls.html" import add_filter_button, condition_chips with context %}
 {% from "quite_admin/_ui.html" import empty_state, page_links with context %}
 {% from "quite_admin/_ui.html" import csrf_input with context %}
@@ -24,6 +24,7 @@
   {% if filter_fields or relation_filters %}{% if list_fragment %}<fieldset hidden disabled data-filter-fallback></fieldset>{% else %}{% include 'quite_admin/filters.html' %}{% endif %}{% endif %}
   </form>
   <div class="list-actions">
+  {% if can_import %}<a class="button secondary icon-button" href="{{ navigation_url('/models/' ~ resource.slug ~ '/actions/import') }}" title="{{ t('Import data') }}" aria-label="{{ t('Import data') }}">{{ import_icon() }}</a>{% endif %}
   {% if export_columns %}
   <details class="export-panel">
     <summary class="button secondary icon-button" title="{{ t('Export data') }}" aria-label="{{ t('Export data') }}">{{ export_icon() }}</summary>

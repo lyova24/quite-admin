@@ -23,6 +23,7 @@ from quite_admin import filters as list_filters  # noqa: E402
 from quite_admin._admin.assets import BUILTIN_ASSETS  # noqa: E402
 from quite_admin._admin.rendering import _navigation_context  # noqa: E402
 from quite_admin.diagram import schema_graph  # noqa: E402
+from quite_admin.exports import download  # noqa: E402
 from quite_admin.i18n import MESSAGE_ALIASES, RUSSIAN, Translator  # noqa: E402
 
 LOCAL_ACTION_EFFECTS = {
@@ -184,6 +185,9 @@ async def build(output):
                     "inline": list(admin._inline_fields(resource))
                     if resource.options.can_edit and not server_only_writes
                     else [],
+                    "importFields": resource.options.import_fields
+                    if resource.options.can_edit and not server_only_writes
+                    else [],
                     "pagination": resource.options.pagination,
                     "writable": {
                         "create": list(resource.options.writable_fields(schema, True)),
@@ -241,6 +245,39 @@ async def build(output):
             history_periods = {}
             shell_pages = {}
             home_pages = {}
+            output.mkdir(parents=True, exist_ok=True)
+            import_forms = {lang: {} for lang in ("en", "ru")}
+            import_form = admin.templates.env.get_template("quite_admin/_import_form.html")
+            for slug in ("products", "orders"):
+                table = resources[slug]
+                keys = [f"{slug}.{field.name}" for field in table.schema.primary_keys]
+                columns = [f"{slug}.{field}" for field in table.options.import_fields]
+                relations = {item["name"]: item for item in collections[slug]["relations"]}
+                for name, fields in table.options.import_relations.items():
+                    relation = relations[name]
+                    target = relation["target"]
+                    columns.extend(f"{slug}.{field}" for field in relation["sourceFields"])
+                    columns.extend(
+                        f"{target}.{field.name}" for field in resources[target].schema.primary_keys
+                    )
+                    columns.extend(f"{target}.{field}" for field in fields)
+                template_urls = {fmt: f"{slug}-template.{fmt}" for fmt in ("csv", "xlsx")}
+                for fmt, filename in template_urls.items():
+                    template = download(f"{slug}-template", fmt, headers=keys + columns, rows=[])
+                    (output / filename).write_bytes(template.body)
+                for language, forms in import_forms.items():
+                    forms[slug] = import_form.render(
+                        t=Translator(language).gettext,
+                        resource=table,
+                        keys=keys,
+                        columns=columns,
+                        template_urls=template_urls,
+                        can_create=table.options.can_create,
+                        generated_key=all(field.generated for field in table.schema.primary_keys),
+                        can_create_related=bool(table.options.import_relations),
+                        csrf="browser-demo",
+                        back_url=f"#/models/{slug}/",
+                    )
             tour_configs = {}
             table_pins = {}
             for language in ("en", "ru"):
@@ -309,7 +346,6 @@ async def build(output):
                     },
                     t=translations.gettext,
                 )
-            output.mkdir(parents=True, exist_ok=True)
             for path in (ROOT / "demo").iterdir():
                 if path.is_file():
                     shutil.copyfile(path, output / path.name)
@@ -340,6 +376,14 @@ async def build(output):
                         "homePages": home_pages,
                         "tourConfigs": tour_configs,
                         "tablePins": table_pins,
+                        "importForms": import_forms,
+                        "importMessages": {
+                            lang: admin._import_messages(Translator(lang).gettext)
+                            for lang in ("en", "ru")
+                        },
+                        "importIcon": admin.templates.env.get_template(
+                            "quite_admin/_icons.html"
+                        ).module.import_icon(),
                         "historyPeriods": history_periods,
                     },
                     ensure_ascii=False,

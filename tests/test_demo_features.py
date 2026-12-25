@@ -21,7 +21,7 @@ from examples.showcase import (
     RegionalPrice,
 )
 
-from .helpers import csrf, login, revision
+from .helpers import confirmation, csrf, login, revision
 
 
 @pytest.fixture(params=["fastapi", "litestar"])
@@ -452,3 +452,44 @@ async def test_showcase_account_service_validates_secrets_and_checks_stale_edits
         and original_hash not in history.text
     )
     assert secret not in caplog.text and replacement not in caplog.text
+
+
+async def test_demo_product_import_checks_prices_and_stock(feature_demo):
+    _, _, sessions, client = feature_demo
+    path = "/admin/models/products/actions/import"
+    form = await client.get(path)
+    template = await client.get(path + "?template=csv")
+    assert template.content.decode("utf-8-sig").splitlines() == [
+        "products.id,products.name,products.category,products.price,products.stock,products.active"
+    ]
+    with sessions() as session:
+        first, second, third = session.scalars(select(Product.id).order_by(Product.id).limit(3))
+        original_name = session.get(Product, first).name
+    values = (
+        f"{first},,,12.34,12,true\n{second},,,-2.00,5,false\n{third},,,10,-1,false\n"
+        ",Pocket pen,Stationery,2.50,,\n,Missing price,Stationery,,,\n"
+        ",,Stationery,1.50,,\n,Missing category,,1.50,,\n"
+    )
+    page = await client.post(
+        path,
+        data={"__csrf": csrf(form), "create": "true", "overwrite": "true"},
+        files={"file": ("products.csv", template.content + values.encode())},
+    )
+    assert "Ready: 2" in page.text and "To create: 1" in page.text and "To update: 1" in page.text
+    assert "Failed: 5" in page.text
+    assert "Invalid values in price" in page.text and "Invalid values in stock" in page.text
+    result = await client.post(
+        path,
+        data={
+            "__csrf": csrf(page),
+            "__confirmation": confirmation(page),
+        },
+    )
+    assert "Succeeded: 2" in result.text
+    with sessions() as session:
+        product = session.get(Product, first)
+        assert product.name == original_name
+        assert product.price == Decimal("12.34") and product.stock == 12
+        created = session.scalar(select(Product).where(Product.name == "Pocket pen"))
+        assert created.price == Decimal("2.50") and created.category == "Stationery"
+        assert created.stock == 0 and created.active is True

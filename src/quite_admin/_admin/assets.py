@@ -20,6 +20,7 @@ BUILTIN_SCRIPTS = {
     "listing.js": (),
     "list-navigation.js": ("listing.js",),
     "inline.js": (),
+    "imports.js": (),
     "history.js": ("datetime.js",),
     "values.js": (),
     "tour.js": (),

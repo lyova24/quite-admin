@@ -1,3 +1,5 @@
+import {readSheet} from './spreadsheets.mjs';
+import {applyImport, canImport, importPage, importRow, previewImport} from './imports.mjs';
 import { Store } from "./store.mjs";
 import { activityPage } from "./activity.mjs";
 import { inlineDialog, listCell, csv, exportColumns, matchingRows, listWindow } from "./listing.mjs";
@@ -24,6 +26,7 @@ let signedIn = read("sessionStorage", "quite-admin-demo-login") === "true";
 const storageKey = `quite-admin-browser-demo-${seed.version}`;
 let store;
 let pendingBulk = null, bulkResults = null;
+let importPreview = null;
 try {
   store = new Store(seed, JSON.parse(read("localStorage", storageKey)));
 } catch {
@@ -163,8 +166,9 @@ function listing(slug, query) {
   const {rows,hasPrevious,hasNext} = listWindow(allRows,query,cursor,limit);
   const selectable = rows.length > 0 && bulkCommands(c).length > 0;
   const columns = exportColumns(c, store);
+  const importLink = canImport(c) ? `<a class="button secondary icon-button" href="#/import/${encodeURIComponent(slug)}${query.size ? '?' + e(query) : ''}" title="${e(t('Import data'))}" aria-label="${e(t('Import data'))}">${seed.importIcon}</a>` : '';
   return `<div class="page-heading list-heading"><div class="heading-with-count"><h1>${e(c.label)}</h1>${seed.tablePins[language][slug]}<span class="record-count">${e(cursor?t("{count} on this page",{count:rows.length}):records(total))}</span></div></div>
-  ${inlineDialog(t,e)}<section class="record-list"><div class="list-tools"><form id="demo-search" class="list-query-form" ${filters.attributes}><div class="toolbar list-toolbar"><div class="search-form" role="search"><input name="q" aria-label="${e(t("Search records"))}" placeholder="${e(t("Search records…"))}" value="${e(search)}"></div>${filters.add}</div>${filters.panel}</form><div class="list-actions"><details class="export-panel"><summary class="button secondary" aria-label="${e(t('Export data'))}">↓ CSV</summary><form id="demo-export" class="export-form"><p class="field-help">${e(t('Exports all matching records using the current search, filters and sorting. Apply filters before exporting.'))}</p><fieldset><legend>${e(t('Columns'))}</legend><div class="export-columns">${columns.map(field=>`<label class="checkbox-label"><input type="checkbox" name="columns" value="${e(field.name)}" ${c.columns.includes(field.name)?'checked':''}> ${e(field.label)}</label>`).join('')}</div></fieldset><button class="button secondary" type="submit">${e(t('CSV download'))}</button></form></details>${selectable ? bulkPanel(c,{t,e}) : ""}${c.canCreate !== false ? button(href(slug, "new"), "+ " + t("Create record"), "primary list-create") : ""}</div></div>${filters.active}
+  ${inlineDialog(t,e)}<section class="record-list"><div class="list-tools"><form id="demo-search" class="list-query-form" ${filters.attributes}><div class="toolbar list-toolbar"><div class="search-form" role="search"><input name="q" aria-label="${e(t("Search records"))}" placeholder="${e(t("Search records…"))}" value="${e(search)}"></div>${filters.add}</div>${filters.panel}</form><div class="list-actions">${importLink}<details class="export-panel"><summary class="button secondary" aria-label="${e(t('Export data'))}">↓ CSV</summary><form id="demo-export" class="export-form"><p class="field-help">${e(t('Exports all matching records using the current search, filters and sorting. Apply filters before exporting.'))}</p><fieldset><legend>${e(t('Columns'))}</legend><div class="export-columns">${columns.map(field=>`<label class="checkbox-label"><input type="checkbox" name="columns" value="${e(field.name)}" ${c.columns.includes(field.name)?'checked':''}> ${e(field.label)}</label>`).join('')}</div></fieldset><button class="button secondary" type="submit">${e(t('CSV download'))}</button></form></details>${selectable ? bulkPanel(c,{t,e}) : ""}${c.canCreate !== false ? button(href(slug, "new"), "+ " + t("Create record"), "primary list-create") : ""}</div></div>${filters.active}
   ${search ? `<div class="active-filters"><span class="filter-chip">${e(t("Search"))}: ${e(search)}</span><a class="link-button" href="${e(queryUrl({ q: "", page: 1 }))}">${e(t("Clear"))}</a></div>` : ""}
   <div class="table-scroll list-table-scroll"><table aria-label="${e(c.label)}"><thead><tr>${selectable ? `<th class="selection-col" scope="col"><input type="checkbox" data-bulk-all disabled aria-label="${e(t("Select all records on this page"))}"></th>` : ""}${c.columns.map((name) => {
     const field = c.fields.find((field) => field.name === name), active = sort.name === name;
@@ -332,10 +336,18 @@ function render() {
   document.body.classList.toggle("listing-page",loggedIn&&parts[0]==="models"&&!parts[2]);
   document.body.classList.toggle("schema-page",loggedIn&&parts[0]==="schema");
   let slug, key, content, section = t("Home");
+  if (!loggedIn || parts[0] !== "import" || importPreview?.route !== location.hash) importPreview = null;
   try {
     if (!loggedIn) {
       section = t("Sign in");
       content = login();
+    } else if (parts[0] === "import") {
+      slug = parts[1];
+      const collection = store.collection(slug);
+      const heading = t(!importPreview ? 'Import data' : importPreview.applied ? 'Import results' : 'Preview changes');
+      const back = href(slug) + (query.size ? '?' + query : '');
+      section = heading + " · " + collection.label;
+      content = shell(importPage(collection, importPreview, {t,e,heading,back,form:seed.importForms[language][slug]}), slug);
     } else if (parts[0] === "bulk") {
       slug = parts[1];
       section = t(bulkResults && pendingBulk?.slug === slug ? "Bulk action results" : "Confirm bulk action")
@@ -489,6 +501,69 @@ function render() {
       alert.hidden = false; alert.textContent = t(error.message);
     }
   };
+  const browser = document.querySelector('[data-import-browser]');
+  if (browser && importPreview) {
+    const rows = importPreview.rows.map(row => importRow(row, slug, t, importPreview.applied));
+    window.QuiteAdmin.mountImport(browser, rows, seed.importMessages[language]);
+  }
+  const upload = document.querySelector('.import-form');
+  if (upload) {
+    upload.querySelector('[data-import-back]').href = document.querySelector('.back-link').href;
+    const input = upload.elements.file;
+    const help = input.getAttribute('aria-describedby');
+    input.onchange = () => {
+      input.removeAttribute('aria-invalid');
+      input.setAttribute('aria-describedby', help);
+      upload.querySelector('[role=alert]')?.remove();
+    };
+    upload.onsubmit = async event => {
+      event.preventDefault();
+      const file = input.files[0];
+      if (!file || input.disabled) return;
+      const flags = new FormData(upload);
+      const options = {
+        create:flags.get('create') === 'true',
+        create_related:flags.get('create_related') === 'true',
+        overwrite:flags.get('overwrite') === 'true',
+        clear_empty:flags.get('clear_empty') === 'true',
+      };
+      const controls = upload.querySelectorAll('input,button');
+      controls.forEach(control => { control.disabled = true; });
+      try {
+        const records = await readSheet(file);
+        const rows = await withStoreLock(() => previewImport(store, slug, records, options));
+        if (!upload.isConnected) return;
+        importPreview = {route:location.hash, rows};
+        render();
+      } catch (error) {
+        upload.querySelector('[role=alert]')?.remove();
+        const alert = document.createElement('p');
+        alert.setAttribute('role','alert');
+        alert.className = 'field-error';
+        alert.textContent = t(error.message);
+        alert.id = 'import-error';
+        input.setAttribute('aria-invalid','true');
+        input.setAttribute('aria-describedby', help + ' import-error');
+        input.after(alert);
+        controls.forEach(control => { control.disabled = false; });
+        input.focus();
+      }
+    };
+  }
+  const apply = document.querySelector('#demo-import-apply');
+  if (apply) apply.onsubmit = async event => {
+    event.preventDefault();
+    apply.querySelector('[type=submit]').disabled = true;
+    const pending = importPreview;
+    await withStoreLock(() => {
+      if (!apply.isConnected || pending !== importPreview) return;
+      importPreview = {...pending, applied:true, rows:applyImport(store, slug, pending.rows)};
+      persist();
+      render();
+    });
+  };
+  const again = document.querySelector('#demo-import-again');
+  if (again) again.onclick = () => { importPreview = null; render(); document.querySelector('#import-file').focus(); };
   const exportForm = document.querySelector("#demo-export");
   if(exportForm) exportForm.onsubmit = async event => {
     event.preventDefault();

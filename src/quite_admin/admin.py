@@ -30,6 +30,7 @@ from ._admin.bulk import BulkViews
 from ._admin.exporting import ExportViews
 from ._admin.foreign_keys import ForeignKeyViews
 from ._admin.history import HistoryViews
+from ._admin.imports import ImportViews
 from ._admin.listing import ListingViews
 from ._admin.records import RecordViews
 from ._admin.relations import RelationViews
@@ -160,6 +161,7 @@ class Admin(
     BulkViews,
     HistoryViews,
     ListingViews,
+    ImportViews,
     RecordViews,
     RelationViews,
     ForeignKeyViews,
@@ -219,6 +221,9 @@ class Admin(
         self._revision_secret = secret_key.encode()
         self._cursor_signer = URLSafeTimedSerializer(secret_key, salt="quite-admin-list-cursor")
         self._bulk_signer = URLSafeTimedSerializer(secret_key, salt="quite-admin-bulk-confirmation")
+        self._import_signer = URLSafeTimedSerializer(
+            secret_key, salt="quite-admin-import-confirmation"
+        )
         self._revision_max_age = session_max_age
         self.auth = auth
         self.title = title
@@ -276,6 +281,7 @@ class Admin(
             Route("/models/{slug}/", self._list),
             Route("/models/{slug}/new", self._create, methods=["GET", "POST"]),
             Route("/models/{slug}/actions/bulk", self._bulk, methods=["POST"]),
+            Route("/models/{slug}/actions/import", self._import, methods=["GET", "POST"]),
             Route("/models/{slug}/relationships/{relation}/options", self._relation_options),
             Route(
                 "/models/{slug}/{key}/inline/{field:path}",
@@ -568,10 +574,17 @@ class Admin(
     async def _form(
         self, request: Request, *, multi_fields: frozenset[str] = frozenset()
     ) -> FormData:
-        # Only small URL-encoded forms. Avoid unbounded body buffering and file uploads.
         content_type = request.headers.get("content-type", "").split(";", 1)[0].strip()
         if content_type != "application/x-www-form-urlencoded":
             raise HTTPException(415, "Expected a URL-encoded form.")
+        await self._read_form_body(request)
+        form = await request.form()
+        await self._validate_form(request, form, multi_fields=multi_fields)
+        return form
+
+    @staticmethod
+    async def _read_form_body(request: Request) -> None:
+        # Bound both URL-encoded forms and the dedicated spreadsheet upload before parsing.
         size = 0
         chunks = []
         async for chunk in request.stream():
@@ -580,7 +593,10 @@ class Admin(
                 raise HTTPException(413, "The form exceeds 1 MiB.")
             chunks.append(chunk)
         request._body = b"".join(chunks)
-        form = await request.form()
+
+    async def _validate_form(
+        self, request: Request, form: FormData, *, multi_fields: frozenset[str] = frozenset()
+    ) -> None:
         if any(len(form.getlist(name)) > 1 and name not in multi_fields for name in form):
             raise HTTPException(422, "Duplicate form fields are not accepted.")
         expected = request.session.get("csrf")
@@ -592,7 +608,6 @@ class Admin(
         ):
             await self._logging.emit("warning", "quite_admin.csrf_rejected", status_code=403)
             raise HTTPException(403, "Invalid CSRF token. Reload the form and try again.")
-        return form
 
     async def _error(self, request: Request, exc: Exception) -> Response:
         if isinstance(exc, HTTPException) and exc.status_code == 303:

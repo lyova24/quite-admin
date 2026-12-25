@@ -1,0 +1,37 @@
+{% from "quite_admin/_ui.html" import csrf_input with context %}
+{% from "quite_admin/_icons.html" import export_icon %}
+<form method="post" enctype="multipart/form-data" class="panel import-form">
+  {{ csrf_input() }}
+  <div>
+    <p>{{ t('Download a template and fill it in. Remove columns you do not want to change.') }}</p>
+    <div class="button-group">
+      <a class="button secondary" href="{{ template_urls.csv }}" download>{{ export_icon() }} {{ t('CSV template') }}</a>
+      <a class="button secondary" href="{{ template_urls.xlsx }}" download>{{ export_icon() }} {{ t('XLSX template') }}</a>
+    </div>
+  </div>
+  <div>
+    <p>{{ t('Required key columns') }} · {% for key in keys %}<code>{{ key }}</code> {% endfor %}</p>
+    <p>{{ t('Available columns') }} · {% for name in columns %}<code>{{ name }}</code> {% endfor %}</p>
+    <p class="field-help">{{ t('Keep the key columns and at least one field to update.') }}{% if generated_key and can_create %} {{ t('Leave the key empty for new records.') }}{% endif %}</p>
+    {% if can_create_related %}<p class="field-help">{{ t('For a new record, enter the related ID or fill in the related fields without an ID.') }}</p>{% endif %}
+  </div>
+  <div>
+    <label for="import-file">{{ t('CSV or XLSX file') }}</label>
+    <input type="file" id="import-file" name="file" accept=".csv,.xlsx" required aria-describedby="import-limits import-help{% if error %} import-error{% endif %}"{% if error %} aria-invalid="true"{% endif %}>
+    {% if error %}<p id="import-error" role="alert" class="field-error">{{ t(error) }}</p>{% endif %}
+    <p id="import-limits" class="field-help">{{ t('Up to 10,000 rows and 768 KiB. Use UTF-8 for CSV or the first sheet of an XLSX workbook.') }}</p>
+    <p id="import-help" class="field-help">{{ t('Keys match existing records across the entire table, including rows outside the current filters. Preview before saving.') }}</p>
+  </div>
+  <fieldset class="import-permissions">
+    <legend>{{ t('Import permissions') }}</legend>
+    {% if can_create %}<label class="checkbox-label"><input type="checkbox" autocomplete="off" name="create" value="true">{{ t('Allow creating new records') }}</label>{% endif %}
+    {% if can_create_related %}<label class="checkbox-label"><input type="checkbox" autocomplete="off" name="create_related" value="true">{{ t('Allow creating related records') }}</label>{% endif %}
+    <label class="checkbox-label"><input type="checkbox" autocomplete="off" name="overwrite" value="true">{{ t('Allow updating existing records') }}</label>
+    <label class="checkbox-label"><input type="checkbox" autocomplete="off" name="clear_empty" value="true">{{ t('Allow empty cells to clear fields') }}</label>
+    <p class="field-help">{{ t('Empty cells keep existing values unless you allow clearing fields.') }}</p>
+  </fieldset>
+  <div class="button-group">
+    <button class="button primary" type="submit">{{ t('Preview changes') }}</button>
+    <a class="button secondary" href="{{ back_url }}" data-import-back>{{ t('Cancel') }}</a>
+  </div>
+</form>

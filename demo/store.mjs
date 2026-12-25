@@ -10,6 +10,11 @@ export function recordKey(collection, values) {
     .replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 }
 
+export function recordRevision(row) {
+  const links = Object.entries(row.links).sort().map(([name, keys]) => [name, [...keys].sort()]);
+  return JSON.stringify({values:row.values, links:Object.fromEntries(links)});
+}
+
 function fieldDefault(field) {
   if (field.default != null) return field.default;
   if (!field.hasDefault) return null;
@@ -234,7 +239,10 @@ export class Store {
 
   revision(slug, key) {
     const row = this.record(slug, key);
-    return JSON.stringify({ values: row.values, links: Object.fromEntries(Object.entries(row.links).sort().map(([name, keys]) => [name, [...keys].sort()])) });
+    return recordRevision(row);
+  }
+  nextGeneratedId(collection, name) {
+    return collection.records.reduce((max, row) => Math.max(max, Number(row.values[name])), 0) + 1;
   }
   save(slug, key, values, selections, expectedRevision = null, action = null) {
     if (key != null && expectedRevision != null && this.revision(slug, key) !== expectedRevision)
@@ -261,14 +269,7 @@ export class Store {
       for (const field of collection.fields) {
         row.values[field.name] =
           field.primaryKey && field.generated
-            ? String(
-                Math.max(
-                  0,
-                  ...collection.records.map((item) =>
-                    Number(item.values[field.name]),
-                  ),
-                ) + 1,
-              )
+            ? String(this.nextGeneratedId(collection, field.name))
             : fieldDefault(field);
       }
     }

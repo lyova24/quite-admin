@@ -140,6 +140,8 @@ class ModelOptions:
     show_total: bool = True
     deferred_fields: tuple[str, ...] = ()
     partial_navigation: bool = False
+    import_fields: tuple[str, ...] = ()
+    import_relations: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
 
     def validate(self, schema: ModelSchema) -> None:
         if not isinstance(self.bulk_delete, bool):
@@ -184,6 +186,51 @@ class ModelOptions:
             isinstance(name, str) for name in self.deferred_fields
         ):
             raise ValueError("deferred_fields must be a sequence of field names.")
+        if (
+            not isinstance(self.import_fields, tuple)
+            or not all(isinstance(name, str) for name in self.import_fields)
+            or len(set(self.import_fields)) != len(self.import_fields)
+        ):
+            raise ValueError("import_fields must be a tuple of distinct field names.")
+        if not isinstance(self.import_relations, Mapping) or any(
+            not isinstance(relation, str)
+            or not relation
+            or not isinstance(names, tuple)
+            or not all(isinstance(name, str) and name for name in names)
+            or len(set(names)) != len(names)
+            for relation, names in self.import_relations.items()
+        ):
+            raise ValueError(
+                "import_relations must map relationships to tuples of distinct fields."
+            )
+        if self.import_relations and not self.import_fields:
+            raise ValueError("import_relations requires import_fields.")
+        if self.import_fields:
+            if len(schema.primary_keys) + len(self.import_fields) > 100:
+                raise ValueError("import_fields and key columns must fit in 100 columns.")
+            from .activity import sensitive_name
+
+            visible = {item.name: item for item in self.visible_fields(schema)}
+            writable = self.writable_fields(schema, False)
+            for name in (*self.import_fields, *(pk.name for pk in schema.primary_keys)):
+                if (
+                    name not in visible
+                    or sensitive_name(name)
+                    or visible[name].kind in {"binary", "json", "unsupported"}
+                    or fields[name].kind in {"binary", "json", "unsupported", "password"}
+                    or (
+                        name in self.import_fields
+                        and (
+                            name not in writable
+                            or fields[name].foreign_key
+                            or self.fields.get(name, _DEFAULT_FIELD_OPTIONS).template
+                        )
+                    )
+                ):
+                    raise ValueError(
+                        "import_fields requires visible keys and writable scalar columns "
+                        "without secrets, foreign keys or custom controls."
+                    )
         if self.deferred_fields:
             visible = {item.name: item for item in self.visible_fields(schema)}
             listed = self.list_fields if self.list_fields is not None else tuple(visible)[:6]
