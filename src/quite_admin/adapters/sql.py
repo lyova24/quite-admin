@@ -285,6 +285,9 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
     _native_reads = (get, list, WindowReads.list_slice, SQLRelations.related)
     _physical_foreign_keys = True
 
+    def _supports_import_batch(self, model):
+        return self._where is SQLAdapter._where
+
     async def create(self, model: Table, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)
 

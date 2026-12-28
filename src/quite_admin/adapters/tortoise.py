@@ -8,6 +8,7 @@ from tortoise import Tortoise
 from tortoise.exceptions import IntegrityError, OperationalError, ValidationError
 from tortoise.expressions import Case, Function, Q, RawSQL, When
 from tortoise.fields import JSONField, TextField
+from tortoise.models import Model
 from tortoise.transactions import in_transaction
 
 from quite_admin.concurrency import CheckedWrites, check_record
@@ -243,6 +244,12 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
 
     # These exact readers share the same record visibility for picker label lookups.
     _native_reads = (get, list, WindowReads.list_slice, TortoiseRelations.related)
+
+    def _supports_import_batch(self, model):
+        return (
+            getattr(model.get_or_none, "__func__", None) is Model.get_or_none.__func__
+            and getattr(model.all, "__func__", None) is Model.all.__func__
+        )
 
     async def _write(
         self,

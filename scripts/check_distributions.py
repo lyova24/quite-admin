@@ -114,6 +114,7 @@ def check_native_wheels(directory: Path, version: str) -> None:
         if len(targets) != 1 or not targets <= expected:
             raise SystemExit(f"Unexpected or duplicate wheel target: {path.name}")
         expected -= targets
+        extension = "_speedups.pyd" if "win_amd64" in targets else "_speedups.abi3.so"
         with ZipFile(path) as archive:
             info = f"quite_admin-{version}.dist-info"
             metadata = BytesParser().parsebytes(archive.read(f"{info}/METADATA"))
@@ -124,10 +125,7 @@ def check_native_wheels(directory: Path, version: str) -> None:
                 or metadata["Metadata-Version"] != "2.4"
                 or wheel["Root-Is-Purelib"] != "false"
                 or set(wheel.get_all("Tag", [])) != {f"cp311-abi3-{tag}" for tag in platforms}
-                or not any(
-                    name in {"quite_admin/_speedups.abi3.so", "quite_admin/_speedups.pyd"}
-                    for name in archive.namelist()
-                )
+                or f"quite_admin/{extension}" not in archive.namelist()
             ):
                 raise SystemExit(f"Invalid native wheel: {path.name}")
     if expected:

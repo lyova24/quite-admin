@@ -6,16 +6,25 @@ from dataclasses import replace
 from decimal import Decimal
 
 import pytest
-from sqlalchemy import select
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import event, select
+from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.orm import Session, sessionmaker
 
 from examples.common import Customer, Order
-from quite_admin import exports
+from quite_admin import Admin, ModelOptions, exports
 from quite_admin._admin.spreadsheets import read_sheet
+from quite_admin.adapters.sql import SQLAdapter
+from quite_admin.adapters.sqlalchemy import SQLAlchemyAdapter
+from quite_admin.adapters.tortoise import TortoiseAdapter
+from quite_admin.errors import QueryTimeout, ValidationError
 
-from . import test_demo_features
+from . import test_demo_features, test_relations
 from .helpers import apply_import, confirm_import, confirmation, csrf, login
 
 feature_demo = test_demo_features.feature_demo
+related_backend = test_relations.related_backend
 
 ORDERS = "/admin/models/orders/actions/import"
 PRODUCTS = "/admin/models/products/actions/import"
@@ -343,6 +352,104 @@ async def test_preview_batches_distinct_targets_only_with_native_reads(feature_d
     page = await preview(client, rows[:4], header=header, create="true")
     assert "Failed: 4" in page.text and "__confirmation" not in page.text
     assert sizes == [3, 3] and calls == 4
+
+
+async def test_preview_uses_the_same_target_reader_as_get(related_backend, auth, monkeypatch):
+    adapter, models = related_backend
+    parent, child = models["parents"], models["children"]
+    relation = test_relations.relation_to(adapter, child, parent, "many_to_one")
+    key = (await adapter.create(parent, {"name": "Parent"}))["id"]
+    admin = Admin(auth=auth, secret_key="s" * 48, adapters=[adapter], secure_cookies=False)
+    options = ModelOptions(import_fields=("name",), import_relations={relation.name: ()})
+    admin.configure("children", options=options)
+    app = FastAPI()
+    admin.mount_fastapi(app)
+
+    async def upload():
+        return await preview(
+            client,
+            [["", "Child", str(key)]],
+            header=["children.id", "children.name", "parents.id"],
+            path="/admin/models/children/actions/import",
+            create="true",
+        )
+
+    async with (
+        admin.lifespan(),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        await login(client)
+        assert "Ready: 1" in (await upload()).text
+        if isinstance(adapter, SQLAlchemyAdapter):
+
+            class RestrictedSession(Session):
+                def get(self, entity, ident, **kwargs):
+                    if entity is parent:
+                        return None
+                    return super().get(entity, ident, **kwargs)
+
+            if adapter.async_mode:
+                factory = async_sessionmaker(
+                    sync_session_class=RestrictedSession, **adapter.session_factory.kw
+                )
+            else:
+                factory = sessionmaker(class_=RestrictedSession, **adapter.session_factory.kw)
+            monkeypatch.setattr(adapter, "session_factory", factory)
+        elif isinstance(adapter, SQLAdapter):
+            monkeypatch.setattr(adapter, "_where", lambda model, values: model.c.id != key)
+        elif isinstance(adapter, TortoiseAdapter):
+
+            async def restricted_get(**kwargs):
+                return None
+
+            monkeypatch.setattr(parent, "get_or_none", restricted_get)
+        else:
+            monkeypatch.setattr(parent, "get_or_none", lambda *args: None)
+        denied = await upload()
+        assert "Failed: 1" in denied.text and "__confirmation" not in denied.text
+
+
+@pytest.mark.parametrize("related", [True, False])
+@pytest.mark.parametrize("error", [None, ValidationError, QueryTimeout])
+async def test_preview_loads_objects_and_isolates_key_errors(feature_demo, error, related):
+    admin, _, sessions, client = feature_demo
+    _, customers = snapshot(sessions)
+    first, second = customers[:2]
+
+    def on_load(customer, context):
+        if customer.id == second.id:
+            if error is QueryTimeout:
+                raise QueryTimeout()
+            if error is ValidationError:
+                raise ValidationError({"id": "Invalid key"})
+        customer.name = customer.name.upper()
+
+    event.listen(Customer, "load", on_load)
+    try:
+        if related:
+            page = await preview(
+                client,
+                [["", "12", str(first.id)], ["", "13", str(second.id)]],
+                header=["orders.id", "orders.total", "customers.id"],
+                create="true",
+            )
+        else:
+            admin.configure("customers", options=ModelOptions(import_fields=("name",)))
+            page = await preview(
+                client,
+                [[str(first.id), "First"], [str(second.id), "Second"]],
+                header=["customers.id", "customers.name"],
+                path="/admin/models/customers/actions/import",
+                overwrite="true",
+            )
+        if error is QueryTimeout:
+            assert page.status_code == 504
+            return
+        expected = 1 if error else 2
+        assert f"Ready: {expected}" in page.text and f"Failed: {2 - expected}" in page.text
+        assert f"Succeeded: {expected}" in (await apply_import(client, page)).text
+    finally:
+        event.remove(Customer, "load", on_load)
 
 
 async def test_repeated_customer_still_checks_permission_for_each_row(feature_demo):

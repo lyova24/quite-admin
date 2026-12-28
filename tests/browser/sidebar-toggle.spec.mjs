@@ -29,6 +29,8 @@ test('old collapse preferences do not hide or expand the fixed rail on any admin
 test('the fixed rail and profile work without storage and tolerate repeated initialization', async ({page}) => {
   await page.addInitScript(() => Object.defineProperty(window, 'localStorage', {get() {throw new Error('Storage disabled');}}));
   await login(page, '/cursor');
+  // The redirect can update the URL before the deferred navigation script has run.
+  await page.waitForLoadState('domcontentloaded');
   await page.evaluate(() => {window.quiteAdminNavigation(); window.quiteAdminNavigation(); window.quiteAdminResizeSidebar();});
   await expect(page.locator('#admin-sidebar')).toHaveCSS('width', '56px');
   const profile = page.locator('[data-profile-toggle]');

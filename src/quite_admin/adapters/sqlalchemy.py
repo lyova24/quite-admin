@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import JSON, Column, Text, and_, func, inspect, select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from quite_admin._reads import run_sync
 from quite_admin.aggregates import AggregateRow, validate_aggregate
@@ -261,6 +261,17 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
 
     # These exact readers share the same record visibility for picker label lookups.
     _native_reads = (get, list, WindowReads.list_slice, SQLAlchemyRelations.related)
+
+    def _supports_import_batch(self, model):
+        # A custom session may restrict get(). Async reads run on the wrapped sync session.
+        factory = self.session_factory
+        if type(factory) is sessionmaker:
+            session = factory.class_
+        elif type(factory) is async_sessionmaker and factory.class_ is AsyncSession:
+            session = factory.kw.get("sync_session_class") or AsyncSession.sync_session_class
+        else:
+            return False
+        return getattr(session, "get", None) is Session.get
 
     async def create(self, model: type, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)

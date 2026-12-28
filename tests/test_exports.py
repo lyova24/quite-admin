@@ -251,21 +251,18 @@ def test_csv_native_limits_types_and_errors():
 
 
 def test_xlsx_wide_row_preserves_text_and_utf16_limit():
-    class Label(str):
-        pass
-
     # One row exceeds the batch budget by itself. XML escaping expands it further.
     amount = str(Decimal("12345678901234567890.0001200"))
     limit = "🙂" * 16383 + "x"
     wide = ["&" * 32767] * 5
     values = [
-        Label("  left\0right\ufffe\ufffd\uffff  "),
+        _Label("  left\0right\ufffe\ufffd\uffff  "),
         "\x01\x0b\x1f",
         "",
         None,
         "9007199254740993",
         amount,
-        limit,
+        _Label(limit),
         *wide,
     ]
     headers = [f"field_{index}" for index in range(len(values))]
@@ -282,7 +279,7 @@ def test_xlsx_wide_row_preserves_text_and_utf16_limit():
             assert text is not None
             assert text.get("{http://www.w3.org/XML/1998/namespace}space") == "preserve"
             assert text.text == value
-    for oversized in ("🙂" * 16384, "x" * 32768):
+    for oversized in ("🙂" * 16384, "x" * 32768, _Label("🙂" * 16384)):
         with pytest.raises(HTTPException) as exc:
             exports.download("items", "xlsx", ["name"], [[oversized]])
         assert exc.value.status_code == 413
@@ -312,6 +309,9 @@ async def test_xlsx_preserves_rows_across_batches_and_checks_finished_archive(
     web_admin, web_backend, framework, monkeypatch
 ):
     adapter, model = web_backend
+    web_admin.configure(
+        "items", options=ModelOptions(fields={"name": FieldOptions(formatter=_Label)})
+    )
     # The header and 62 records put the next two rows on either side of a 64-row boundary.
     prefix = [[str(i), None] for i in range(62)]
     for name, note in prefix:

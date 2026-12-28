@@ -33,7 +33,7 @@ def _batches(rows: Iterable[_Row]) -> Iterator[list[_Row]]:
     batch = []
     chars = 0
     for row in rows:
-        size = sum(len(value) for value in row if value)
+        size = sum(str.__len__(value) for value in row if value is not None)
         if batch and (len(batch) == _BATCH_ROWS or chars + size > _BATCH_CHARS):
             yield batch
             batch = []
@@ -55,7 +55,7 @@ def _encode_xlsx_rows_python(batch: list[_Row]) -> bytes:
             continue
         append("<row>")
         for value in row:
-            text = clean("", value) if value else ""
+            text = clean("", value) if value is not None else ""
             if text:
                 append('<c t="inlineStr"><is><t xml:space="preserve">')
                 append(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
@@ -206,9 +206,10 @@ def _download(
     _check_size(row_bytes + sum(len(str.encode(name)) for name in headers))
     # Check before rendering; XLSX has a per-cell text limit of 32767 UTF-16 units.
     if format == "xlsx":
-        # Each code point occupies at most two UTF-16 units.
+        # Each code point occupies at most two UTF-16 units. Like the native
+        # encoder, measure the Unicode data even for custom formatter results.
         if any(
-            v and len(v) > 16_383 and len(v.encode("utf-16-le")) > 65_534
+            v is not None and str.__len__(v) > 16_383 and len(str.encode(v, "utf-16-le")) > 65_534
             for row in chain((headers,), rows)
             for v in row
         ):

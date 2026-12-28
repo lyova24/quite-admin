@@ -126,13 +126,24 @@ def _parse_target(target, raw):
 class ImportRelationViews:
     def _can_batch_import(self, resource):
         keys = resource.schema.primary_keys
+        supports = getattr(type(resource.adapter), "_supports_import_batch", None)
         return (
             len(keys) == 1
             and keys[0].kind in {"integer", "uuid"}
             and resource.options.permission is None
             and getattr(self._record, "__func__", None) is RecordViews._record
             and lookup_reader(resource.adapter) is not None
+            and supports is not None
+            and supports(resource.adapter, resource.model)
         )
+
+    async def _lookup_import_rows(self, resource, remote, keys):
+        try:
+            # Load the same objects as get(), including ORM load hooks.
+            return await lookup_rows(self._read, resource, remote, None, keys)
+        except (ValidationError, NotFound, Conflict):
+            # Let the normal row path isolate rejected keys. Timeouts still propagate.
+            return None
 
     async def _preview_relation(self, relation, candidates):
         """Retain only the version of each distinct target for this preview."""
@@ -160,12 +171,11 @@ class ImportRelationViews:
 
         revisions = {}
         ids = list(keys)
-        columns = self._revision_fields(target)
         size = _preview_read_size(target)
         for start in range(0, len(ids), size):
-            records = await lookup_rows(
-                self._read, target, pk.name, columns, ids[start : start + size]
-            )
+            records = await self._lookup_import_rows(target, pk.name, ids[start : start + size])
+            if records is None:
+                return relation
             for record in records.values():
                 token = target.schema.record_key(record)
                 revisions[token] = self._bulk_revision(target, record)

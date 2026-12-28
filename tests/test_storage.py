@@ -107,7 +107,10 @@ async def test_sqlite_job_commits_each_step_and_recovers_after_conflict(tmp_path
     assert await reader == third
 
 
-async def test_sqlite_job_cancellation_during_cleanup_closes_connection(tmp_path, monkeypatch):
+@pytest.mark.parametrize("cancellations", [1, 2])
+async def test_sqlite_job_cancellation_during_cleanup_closes_connection(
+    tmp_path, monkeypatch, cancellations
+):
     from anyio import to_thread
 
     store = SQLiteStore(tmp_path / "jobs.db")
@@ -131,7 +134,9 @@ async def test_sqlite_job_cancellation_during_cleanup_closes_connection(tmp_path
     monkeypatch.setattr(to_thread, "run_sync", wait_on_close)
     task = asyncio.create_task(worker())
     await asyncio.wait_for(closing.wait(), timeout=5)
-    task.cancel()
+    for _ in range(cancellations):
+        task.cancel()
+        await asyncio.sleep(0)
     release.set()
     with pytest.raises(asyncio.CancelledError):
         await task

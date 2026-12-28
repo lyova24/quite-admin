@@ -632,11 +632,15 @@ async def _job_session(store: AdminStore):
         # Shield cleanup from both AnyIO scope cancellation and Task.cancel().
         with CancelScope(shield=True):
             close = asyncio.create_task(to_thread.run_sync(store._close_job, session))
-            try:
-                await asyncio.shield(close)
-            except asyncio.CancelledError:
-                await close
-                raise
+            cancellation = None
+            while not close.done():
+                try:
+                    await asyncio.shield(close)
+                except asyncio.CancelledError as exc:
+                    cancellation = exc
+            close.result()
+            if cancellation is not None:
+                raise cancellation
 
 
 class SQLiteStore(_RelationalStore):

@@ -206,8 +206,8 @@ order fails after the customer is saved, the new customer remains.
   with leading zeroes and long numeric keys as text to preserve them in the spreadsheet.
   The combined size of the unpacked workbook files must not exceed 8 MiB.
   The server reads rows and shared strings incrementally to limit memory use.
-  It validates the whole first sheet before showing the preview. A formula
-  anywhere on that sheet rejects the file, even after the last data row.
+  It validates the whole first sheet before showing the preview. A cell formula
+  (`<f>`) anywhere on that sheet rejects the file, even after the last data row.
 - Each file can contain 1–10,000 data rows, up to 100 columns including keys and up to
   384 KiB of UTF-8 text across all cells. The file size limit is 768 KiB.
 
@@ -253,9 +253,10 @@ Append `?template=csv` or `?template=xlsx` to download a template. The form send
 the file and then the confirmation in separate CSRF-protected `POST` requests to
 the same path. A successful confirmation redirects to the job with HTTP 303.
 
-With standard `ModelOptions`, each preview and each worker batch prepares writable
-fields once for creates and once for updates as needed. Field parsers and any
-configured `create_schema` or `update_schema` still validate individual rows.
+For a standard `ModelOptions.fields` dictionary, each preview and each worker batch
+reuses the writable fields separately for creates and updates until that dictionary
+changes. Custom mappings are read for each row. Field parsers and any configured
+`create_schema` or `update_schema` still validate individual rows.
 Each signed confirmation covers the reviewed options and rows, is valid for up to
 15 minutes in the same session and works once. Reusing it returns HTTP 400.
 

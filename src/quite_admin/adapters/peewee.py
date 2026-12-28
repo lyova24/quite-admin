@@ -254,6 +254,13 @@ class PeeweeAdapter(CheckedWrites, PeeweeRelations, WindowReads):
     # These exact readers share the same record visibility for picker label lookups.
     _native_reads = (get, list, WindowReads.list_slice, PeeweeRelations.related)
 
+    def _supports_import_batch(self, model):
+        return (
+            getattr(self._where, "__func__", None) is PeeweeAdapter._where
+            and getattr(model.get_or_none, "__func__", None) is pw.Model.get_or_none.__func__
+            and getattr(model.get, "__func__", None) is pw.Model.get.__func__
+        )
+
     async def create(self, model: type, values: Mapping[str, Any]) -> dict[str, Any]:
         self.describe(model).validate_values(values, creating=True)
 

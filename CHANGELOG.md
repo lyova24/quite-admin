@@ -5,6 +5,8 @@
 - **0.11.6** Store confirmed import values separately from per-row progress in new batches.
   Preserve recovery and retry behavior for jobs created by earlier versions.
   Upgrade the application and all workers together. Older workers cannot read new batches.
+  Recheck dynamic field restrictions and respect custom record visibility during previews.
+  Apply the same XLSX text limits to custom formatter results in both builds.
 - **0.11.5** Size database reads for import previews by table width and field types.
   Keep the 25-row display and the worker's 50-row batches unchanged.
 - **0.11.4** Reuse translations and encoded link parameters while rendering a list,

@@ -242,6 +242,9 @@ class GinoAdapter(CheckedWrites, GinoRelations):
     _native_reads = (get, list, list_slice, GinoRelations.related)
     _physical_foreign_keys = True
 
+    def _supports_import_batch(self, model):
+        return getattr(self._where, "__func__", None) is GinoAdapter._where
+
     @asynccontextmanager
     async def _transaction(self):
         try:

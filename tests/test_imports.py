@@ -3,6 +3,7 @@
 import csv
 import io
 import re
+from contextvars import ContextVar
 from dataclasses import replace
 from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
@@ -27,7 +28,10 @@ from quite_admin.adapters.sql import SQLAdapter
 from quite_admin.errors import ValidationError
 from quite_admin.schema import ModelSchema
 
+from . import test_bulk_jobs
 from .helpers import BACKENDS, apply_import, confirm_import, confirmation, csrf, login
+
+queue = test_bulk_jobs.queue
 
 LIST = "/admin/models/items/"
 IMPORT = LIST + "actions/import"
@@ -526,7 +530,7 @@ async def test_import_sizes_reads_for_the_full_revision(
 
         async def count_reads(model, query, **kwargs):
             sizes.append(query.limit)
-            assert len(query.columns) == extra_columns + 2
+            assert query.columns is None  # The worker reads the whole record with get().
             return await read(model, query, **kwargs)
 
         monkeypatch.setattr(adapter, "_list", count_reads)
@@ -584,6 +588,47 @@ async def test_import_prepares_create_fields_once_per_preview_and_worker_batch(
     assert f"Succeeded: {count + 1}" in result.text
     assert (await adapter.get(model, {"id": key}))["count"] == 7
     assert (prepared, parsed) == (4, 3 * count)
+
+
+@pytest.mark.parametrize("dynamic", [True, False])
+async def test_import_rechecks_field_restrictions_inside_a_batch(
+    import_client, web_backend, web_admin, dynamic, queue
+):
+    adapter, model = web_backend
+    keys = [(await adapter.create(model, {"name": name}))["id"] for name in ("first", "second")]
+    protected = adapter.describe(model).record_key({"id": keys[1]})
+    restricted = ContextVar("restricted", default=False)
+    applying = False
+
+    def permission(request, identity, action):
+        restricted.set(applying and request.path_params.get("key") == protected)
+        return True
+
+    class DynamicFields(dict):
+        def get(self, name, default=None):
+            if name == "count":
+                return FieldOptions(read_only=restricted.get())
+            return super().get(name, default)
+
+    fields = {}
+
+    def restrict_next_row(operation, saved):
+        fields["count"] = FieldOptions(read_only=True)
+
+    if dynamic:
+        options = replace(OPTIONS, fields=DynamicFields(), permission=permission)
+    else:
+        options = replace(OPTIONS, fields=fields)
+        web_admin.hooks = OperationHooks(after_write=restrict_next_row)
+    web_admin.configure("items", options=options)
+    sheet = "items.id,items.count\n" + "".join(f"{key},3\n" for key in keys)
+    review = await preview(import_client, sheet, overwrite="true")
+    assert "Ready: 2" in review.text
+    applying = True
+    assert (await confirm_import(import_client, review)).status_code == 303
+    await web_admin.run_bulk_job(queue.pop())
+    assert (await adapter.get(model, {"id": keys[0]}))["count"] == 3
+    assert (await adapter.get(model, {"id": keys[1]}))["count"] == 0
 
 
 async def test_import_preserves_custom_parsing_and_rechecks_writable_fields(

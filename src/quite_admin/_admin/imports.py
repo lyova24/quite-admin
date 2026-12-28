@@ -14,10 +14,9 @@ from starlette.exceptions import HTTPException
 from .. import exports
 from .._validation import validate_payload
 from ..concurrency import CheckedAdapter, StaleRecord, WriteGuard
-from ..config import ModelOptions
+from ..config import FieldOptions, ModelOptions
 from ..errors import AdminError, Conflict, NotFound, ValidationError
 from ..storage import StorageConflict, StorageError
-from .foreign_keys import lookup_rows
 from .import_relations import ImportRelationViews, _preview_read_size, _UncertainCreate
 from .spreadsheets import read_sheet
 from .web import FORM_BODY_LIMIT
@@ -94,13 +93,21 @@ class _Layout:
         return frozenset(link.source for link in self.relations)
 
     def writable_fields(self, resource, creating):
-        # A layout lives for one preview or worker batch. Only share built-in
-        # field definitions, never custom policy decisions or parsed values.
-        if type(resource.options) is not ModelOptions:
-            return resource.options.writable_fields(resource.schema, creating)
-        if creating not in self._writable:
-            self._writable[creating] = resource.options.writable_fields(resource.schema, creating)
-        return self._writable[creating]
+        # Custom mappings can evaluate permissions per record. Even a plain
+        # dict can be updated by an after_write hook between rows.
+        options = resource.options
+        fields = options.fields
+        if (
+            type(options) is not ModelOptions
+            or type(fields) is not dict
+            or any(type(f) is not FieldOptions for f in fields.values())
+        ):
+            return options.writable_fields(resource.schema, creating)
+        cached = self._writable.get(creating)
+        if cached is None or cached[0] != fields:
+            cached = (fields.copy(), options.writable_fields(resource.schema, creating))
+            self._writable[creating] = cached
+        return cached[1]
 
     def check(self, header, flags):
         if ("create" in flags and not self.can_create) or (
@@ -377,24 +384,22 @@ class ImportViews(ImportRelationViews):
         keys = resource.schema.primary_keys
         batch = self._can_batch_import(resource)
         size = _preview_read_size(resource) if batch else _PAGE_SIZE
-        columns = self._revision_fields(resource) if batch else ()
         for start in range(0, len(candidates), size):
             group = candidates[start : start + size]
             found = None
             if batch:
                 remote = keys[0].name
-                records = await lookup_rows(
-                    self._read,
+                records = await self._lookup_import_rows(
                     resource,
                     remote,
-                    columns,
                     (
                         resource.schema.parse_key(token)[remote]
                         for _, token, _, _ in group
                         if token is not None
                     ),
                 )
-                found = {resource.schema.record_key(record): record for record in records.values()}
+                if records is not None:
+                    found = {resource.schema.record_key(r): r for r in records.values()}
             for row, token, cells, values in group:
                 try:
                     record = (
@@ -404,7 +409,7 @@ class ImportViews(ImportRelationViews):
                             request, resource, token, found, allow_missing=True
                         )
                     )
-                except NotFound as exc:
+                except (ValidationError, NotFound, Conflict) as exc:
                     self._import_error(row, exc)
                     continue
                 finally:

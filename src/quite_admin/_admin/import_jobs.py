@@ -33,25 +33,17 @@ def _rows(part):
     return part.payload["rows"] if "rows" in part.payload else part.payload["progress"]
 
 
+def _input_key(part):
+    key = part.key + ":input"
+    return f"{key}:{part.payload['slot']}" if "slot" in part.payload else key
+
+
 class ImportJobs:
     async def _import_document(self, job, key):
         document = await self.storage.get_document(key)
         if document and (document.owner != job.owner or document.kind != part_kind(job)):
             raise StorageError()
         return document
-
-    async def _create_import_document(self, job, key, payload):
-        try:
-            return await self.storage.save_document(
-                Document(key, part_kind(job), job.owner, payload)
-            )
-        except StorageConflict:
-            # A previous worker may have finished the same insert after its
-            # lease expired. Only reuse the exact same approved batch.
-            existing = await self._import_document(job, key)
-            if not existing or existing.payload != payload:
-                raise
-            return existing
 
     async def _start_import_job(self, request, resource, plan):
         # One atomic store write in the confirmation request, regardless of row count.
@@ -82,33 +74,62 @@ class ImportJobs:
         layout.check(data["header"], data["flags"])
         return layout
 
-    async def _prepare_import_part(self, job, offset, items):
+    async def _reserve_import_part(self, job, key, progress):
+        # Each worker creates its own empty slot exactly once. Even after
+        # deletion, a delayed insert cannot reuse a different worker's key
+        # and make that worker's expired revision valid again.
         kind = part_kind(job)
-        key = f"{kind}:{offset}"
-        if await self._import_document(job, key):
-            return job
-        progress, inputs = _batch_rows(items)
-        # Publish progress only after the inputs are durable. A restart
-        # between the two inserts must reuse exactly the approved data.
-        source = await self._create_import_document(job, key + ":input", {"inputs": inputs})
+        slot = job.payload["worker"]
+        source = await self.storage.save_document(
+            Document(f"{key}:input:{slot}", kind, job.owner, {})
+        )
         try:
-            await self._create_import_document(job, key, {"progress": progress})
-            return await self._renew_worker(job)
+            job = await self._renew_worker(job)
+            part = await self.storage.save_document(
+                Document(key, kind, job.owner, {"progress": progress, "slot": slot})
+            )
         except StorageConflict:
-            # A stalled insert may land *after* another worker has completed
-            # cleanup. Never remove inputs still needed by that worker.
-            latest = await self.storage.get_document(job.key)
-            if not latest or latest.owner != job.owner or latest.kind != job.kind:
+            # A store retry after a lost reply can conflict with our own insert.
+            # Keep the slot if the durable progress document points to it.
+            part = await self._import_document(job, key)
+            if not part or part.payload.get("slot") != slot:
+                await self.storage.delete_document(source.key, expected_revision=source.revision)
+            if not part:
                 raise
-            if latest.payload["status"] == "cancelled":
-                await self._clear_parts(latest)
+            source = None
+        return job, part, source
+
+    async def _prepare_import_part(self, job, offset, items):
+        key = f"{part_kind(job)}:{offset}"
+        part = await self._import_document(job, key)
+        progress, inputs = _batch_rows(items)
+        source = None
+        if not part:
+            job, part, source = await self._reserve_import_part(job, key, progress)
+        if "slot" not in part.payload:
+            # Earlier layouts only published a part after its inputs were durable.
+            return job
+        job = await self._renew_worker(job)
+        if part.payload["progress"] != progress:
+            raise StorageConflict()
+        if source is None:
+            source = await self._import_document(job, _input_key(part))
+        if not source:
+            raise StorageError()
+        payload = {"inputs": inputs}
+        if not source.payload:
+            try:
+                await self.storage.save_document(
+                    replace(source, payload=payload), expected_revision=source.revision
+                )
+            except StorageConflict:
+                # A previous worker may have completed the same update.
+                source = await self._import_document(job, source.key)
             else:
-                part = await self._import_document(job, key)
-                if part and ("rows" in part.payload or not any("input" in r for r in _rows(part))):
-                    await self.storage.delete_document(
-                        source.key, expected_revision=source.revision
-                    )
-            raise
+                return job
+        if not source or source.payload != payload:
+            raise StorageConflict()
+        return job
 
     async def _prepare_import(self, job):
         data = job.payload
@@ -136,7 +157,7 @@ class ImportJobs:
     async def _import_inputs(self, job, part, rows):
         if "rows" in part.payload:
             return None, [row.get("input") for row in rows]
-        source = await self._import_document(job, part.key + ":input")
+        source = await self._import_document(job, _input_key(part))
         inputs = source.payload["inputs"] if source else [None] * len(rows)
         if len(inputs) != len(rows) or any(
             "input" in row and value is None for row, value in zip(rows, inputs, strict=True)
