@@ -63,6 +63,10 @@ async def test_admin_limits_queued_reads_and_releases_slots_after_timeouts(
             responses = await asyncio.wait_for(asyncio.gather(*tasks), timeout=2)
             assert all(response.status_code == 504 for response in responses)
             assert active == 0 and maximum == 2
+            assert admin._read_limits.slots.value == 2
+            # The blocked reads have exercised the short deadline. Give real
+            # database reads time to finish under load on the same semaphore.
+            admin._read_limits.timeout = 2
             release.set()
             assert (await client.get("/admin/models/items/")).status_code == 200
             release.clear()
@@ -74,6 +78,7 @@ async def test_admin_limits_queued_reads_and_releases_slots_after_timeouts(
             with pytest.raises(asyncio.CancelledError):
                 await cancelled
             assert active == 0
+            assert admin._read_limits.slots.value == 2
             release.set()
             assert (await client.get("/admin/models/items/")).status_code == 200
         finally:
