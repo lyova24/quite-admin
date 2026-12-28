@@ -143,8 +143,13 @@ class ModelOptions:
     import_fields: tuple[str, ...] = ()
     import_relations: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     bulk_all: bool = False
+    aggregate_fields: tuple[str, ...] = ()
+    group_by_fields: tuple[str, ...] = ()
 
     def validate(self, schema: ModelSchema) -> None:
+        from .aggregates import validate_options
+
+        validate_options(self, schema)
         if not isinstance(self.bulk_all, bool):
             raise ValueError("bulk_all must be a boolean.")
         if not isinstance(self.bulk_delete, bool):

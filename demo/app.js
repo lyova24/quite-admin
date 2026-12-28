@@ -1,4 +1,5 @@
 import {readSheet} from './spreadsheets.mjs';
+import {aggregatePage, canAggregate, selectionParams} from './aggregates.mjs';
 import {canImport, importPage, importRow, previewImport} from './imports.mjs';
 import {advanceJob, controlJob, errorReport, jobsPage, prepareJob, startImportJob, startJob} from './jobs.mjs';
 import { Store } from "./store.mjs";
@@ -152,7 +153,20 @@ function demoFilters(slug, query, queryUrl) {
       consumed.add(lower); consumed.add(upper);
       condition.label = field.label + " " + condition.values.join(" – ");
     } else if (field.kind === "relation") condition.label = field.label + ": " + (field.choices[0]?.[1] || "—");
-    else condition.label = field.label + " " + (condition.operator === "is_null" ? t(value === "true" ? "Is NULL" : "Is not NULL") : condition.operator === 'is_empty' ? t(value === 'true' ? 'Is empty text' : 'Is not empty text') : (seed.filterMessages[language][condition.operator] || condition.operator) + " " + (field.kind === "boolean" ? t(value === "true" ? "True" : "False") : value));
+    else if (condition.operator === 'is_null') condition.label = field.label + ' ' + t(value === 'true' ? 'Is NULL' : 'Is not NULL');
+    else if (condition.operator === 'is_empty') condition.label = field.label + ' ' + t(value === 'true' ? 'Is empty text' : 'Is not empty text');
+    else {
+      const symbols = {eq:'=', ne:'≠', gt:'>', gte:'≥', lt:'<', lte:'≤'};
+      const operator = symbols[condition.operator] || seed.filterMessages[language][condition.operator] || condition.operator;
+      let label = field.kind === 'boolean' ? t(value === 'true' ? 'True' : 'False') : value;
+      if (condition.operator === 'in') {
+        try {
+          const items = JSON.parse(value);
+          if (Array.isArray(items) && items.every(item => typeof item === 'string')) label = items.join(', ');
+        } catch { /* Keep malformed filters visible for editing. */ }
+      }
+      condition.label = [field.label, operator, label].join(' ');
+    }
     condition.remove_url = queryUrl({...Object.fromEntries(condition.parameters.map((key) => [key,null])), page:1});
     active.push(condition);
   }
@@ -161,10 +175,15 @@ function demoFilters(slug, query, queryUrl) {
   return {
     labels: active.map(item => item.label),
     attributes: `data-filter-builder data-fields="${e(JSON.stringify(fields))}" data-conditions="${e(JSON.stringify(active))}" data-messages="${e(JSON.stringify(messages))}"`,
-    add: `<button class="button secondary filter-add" type="button" data-filter-add hidden>+ ${e(t("Add filter"))}</button>`,
+    add: seed.filterButtons[language],
     panel: '<fieldset class="filter-fallback" data-filter-fallback></fieldset>',
     active: active.length ? `<div class="active-filters">${active.map((item,index) => `<span class="filter-chip filter-condition"><span class="filter-label">${e(item.label)}</span><button class="filter-edit" type="button" data-filter-edit="${index}" hidden>${e(item.label)}</button><a class="filter-remove" aria-label="${e(t("Remove") + ": " + item.label)}" href="${e(item.remove_url)}">×</a></span>`).join("")}<a class="link-button" href="${e(queryUrl({...clear,page:1}))}">${e(t("Clear all"))}</a></div>` : "",
   };
+}
+function selectionCriteria(slug, query) {
+  const criteria = demoFilters(slug, query, () => '').labels;
+  if (query.get('q')) criteria.unshift(t('Search') + ' · ' + query.get('q'));
+  return criteria;
 }
 function listing(slug, query) {
   const c = store.collection(slug);
@@ -184,8 +203,16 @@ function listing(slug, query) {
   const {rows,hasPrevious,hasNext} = listWindow(allRows,query,cursor,limit);
   const selectable = rows.length > 0 && bulkCommands(c).length > 0;
   const columns = exportColumns(c, store);
-  const importLink = canImport(c) ? `<a class="button secondary icon-button" href="#/import/${encodeURIComponent(slug)}${query.size ? '?' + e(query) : ''}" title="${e(t('Import data'))}" aria-label="${e(t('Import data'))}">${seed.importIcon}</a>` : '';
-  return `<div class="page-heading list-heading"><div class="heading-with-count"><h1>${e(c.label)}</h1>${seed.tablePins[language][slug]}<span class="record-count">${e(cursor?t("{count} on this page",{count:rows.length}):records(total))}</span></div></div>
+  const actionURL = (path, params) => `#/${path}/${encodeURIComponent(slug)}${params.size ? '?' + e(params) : ''}`;
+  const summaryLink = canAggregate(c) ? `<a class="aggregate-link" href="${actionURL('aggregate',selectionParams(query))}" title="${e(t('Selection summary'))}" aria-label="${e(t('Selection summary'))}">${seed.aggregateIcon}${e(t('Summary'))}</a>` : '';
+  const importLink = canImport(c) ? `<a class="button secondary icon-button" href="${actionURL('import',query)}" title="${e(t('Import data'))}" aria-label="${e(t('Import data'))}">${seed.importIcon}</a>` : '';
+  return `<div class="page-heading list-heading"><div class="heading-with-count">
+    <h1>${e(c.label)}</h1>${seed.tablePins[language][slug]}
+    <span class="record-summary">
+      <span class="record-count">${e(cursor?t("{count} on this page",{count:rows.length}):records(total))}</span>
+      ${summaryLink}
+    </span>
+  </div></div>
   ${inlineDialog(t,e)}<section class="record-list"><div class="list-tools"><form id="demo-search" class="list-query-form" ${filters.attributes}><div class="toolbar list-toolbar"><div class="search-form" role="search"><input name="q" aria-label="${e(t("Search records"))}" placeholder="${e(t("Search records…"))}" value="${e(search)}"></div>${filters.add}</div>${filters.panel}</form><div class="list-actions">${importLink}<details class="export-panel"><summary class="button secondary" aria-label="${e(t('Export data'))}">↓ CSV</summary><form id="demo-export" class="export-form"><p class="field-help">${e(t('Exports all matching records using the current search, filters and sorting. Apply filters before exporting.'))}</p><fieldset><legend>${e(t('Columns'))}</legend><div class="export-columns">${columns.map(field=>`<label class="checkbox-label"><input type="checkbox" name="columns" value="${e(field.name)}" ${c.columns.includes(field.name)?'checked':''}> ${e(field.label)}</label>`).join('')}</div></fieldset><button class="button secondary" type="submit">${e(t('CSV download'))}</button></form></details>${bulkPanel(c,{t,e},selectable)}${c.canCreate !== false ? button(href(slug, "new"), "+ " + t("Create record"), "primary list-create") : ""}</div></div>${filters.active}
   ${search ? `<div class="active-filters"><span class="filter-chip">${e(t("Search"))}: ${e(search)}</span><a class="link-button" href="${e(queryUrl({ q: "", page: 1 }))}">${e(t("Clear"))}</a></div>` : ""}
   <div class="table-scroll list-table-scroll"><table aria-label="${e(c.label)}"><thead><tr>${selectable ? `<th class="selection-col" scope="col"><input type="checkbox" data-bulk-all disabled aria-label="${e(t("Select all records on this page"))}"></th>` : ""}${c.columns.map((name) => {
@@ -593,6 +620,13 @@ function render() {
     if (!loggedIn) {
       section = t("Sign in");
       content = login();
+    } else if (parts[0] === "aggregate") {
+      restoreLatest();
+      slug = parts[1];
+      section = t('Selection summary') + ' · ' + store.collection(slug).label;
+      const filters = selectionParams(query);
+      const back = href(slug) + (filters.size ? '?' + filters : '');
+      content = shell(aggregatePage({store,slug,query,back,criteria:selectionCriteria(slug,filters),t,e}), slug);
     } else if (parts[0] === "import") {
       slug = parts[1];
       const collection = store.collection(slug);
@@ -707,6 +741,21 @@ function render() {
     write("sessionStorage", "quite-admin-demo-login", "false");
     render();
   };
+  const summary = document.querySelector('.aggregate-form');
+  if (summary) {
+    const target = query.has('field') ? '.aggregate-caption' : '.aggregate h1';
+    document.querySelector(target).focus({preventScroll:true});
+  }
+  if (summary) summary.onsubmit = event => {
+    event.preventDefault();
+    const params = new URLSearchParams(query);
+    const data = new FormData(summary);
+    params.set('field', data.get('field') || '');
+    params.set('group_by', data.get('group_by') || '');
+    const target = '#/aggregate/' + encodeURIComponent(slug) + '?' + params;
+    if (location.hash === target) render();
+    else location.hash = target;
+  };
   const search = document.querySelector("#demo-search");
   if (search) {
     search.navigate = (params) => {
@@ -738,8 +787,7 @@ function render() {
     if (event.submitter?.matches('[data-bulk-matching]')) {
       pendingJob = prepareJob(store, slug, data.get('action'), query);
       if (!pendingJob.total) return render();
-      pendingJob.criteria = demoFilters(slug, query, () => '').labels;
-      if (query.get('q')) pendingJob.criteria.unshift(t('Search') + ' · ' + query.get('q'));
+      pendingJob.criteria = selectionCriteria(slug, query);
       location.hash = '#/jobs/' + encodeURIComponent(slug) + '/confirm';
       return;
     }

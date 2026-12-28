@@ -15,6 +15,20 @@ export function recordRevision(row) {
   return JSON.stringify({values:row.values, links:Object.fromEntries(links)});
 }
 
+export function validateAmount(value, nonnegative = false) {
+  const text = String(value).trim();
+  const parts = /^[+-]?(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/i.exec(text);
+  if (!parts || !(parts[1] || parts[2])) throw new Error("Enter a finite number.");
+  const [, whole, fraction = "", exponent = "0"] = parts;
+  const digits = whole + fraction;
+  const point = whole.length + Number(exponent);
+  // Decimal(10, 2) permits extra leading or trailing zeros. Check before float conversion.
+  if (/[1-9]/.test(digits.slice(0, Math.max(0, point - 8))) ||
+      /[1-9]/.test(digits.slice(Math.max(0, point + 2))))
+    throw new Error("Enter an amount with at most 8 whole digits and 2 decimal places.");
+  if (nonnegative && Number(text) < 0) throw new Error("Enter a price of zero or more.");
+}
+
 function fieldDefault(field) {
   if (field.default != null) return field.default;
   if (!field.hasDefault) return null;
@@ -263,6 +277,8 @@ export class Store {
     if (Object.keys(values).some((name) => !writable.includes(name)
       || (!creating && collection.fields.find(field => field.name === name)?.primaryKey)))
       throw new Error("This field is not writable.");
+    if (slug === "products" && values.price != null) validateAmount(values.price, true);
+    if (slug === "orders" && values.total != null) validateAmount(values.total);
     const row = creating
       ? { values: {}, links: {} }
       : this.record(slug, key, state);

@@ -1,6 +1,6 @@
 {% extends "quite_admin/_list_fragment.html" if list_fragment else "quite_admin/base.html" %}
 {% block title %}{{ resource.label }} · {{ title }}{% endblock %}
-{% from "quite_admin/_icons.html" import export_icon, bulk_icon, import_icon %}
+{% from "quite_admin/_icons.html" import export_icon, bulk_icon, import_icon, aggregate_icon %}
 {% from "quite_admin/_filter_controls.html" import add_filter_button, condition_chips with context %}
 {% from "quite_admin/_ui.html" import empty_state, page_links with context %}
 {% from "quite_admin/_ui.html" import csrf_input with context %}
@@ -8,7 +8,13 @@
 {% block content %}
 <div data-form-messages hidden data-messages='{{ form_messages|tojson }}'></div>
 {% if inline_fields %}<p data-list-save-status class="field-error" role="status" aria-live="polite" hidden></p><dialog class="inline-dialog" data-inline-dialog data-messages='{{ {"none": t("None"), "save": t("Save changes"), "cancel": t("Cancel"), "loading": t("Loading…"), "error": t("Unable to save. Review permissions or reload the list."), "edit": t("Edit field"), "refresh": t("Changes saved. Reload the list to refresh the results."), "conflict": t("The record changed. Reload the list before switching again.")}|tojson }}'><form method="dialog"><h2 id="inline-title"></h2><div data-inline-control></div><p data-inline-error class="field-error" role="alert"></p><div class="button-group"><button type="button" class="button secondary" data-inline-cancel>{{ t('Cancel') }}</button><button type="submit" class="button primary" data-inline-save>{{ t('Save changes') }}</button></div></form></dialog>{% endif %}
-<div class="page-heading list-heading"><div class="heading-with-count"><h1>{{ resource.label }}</h1>{% include "quite_admin/_table_pin.html" %}<span class="record-count">{% if cursor_mode or simple %}{{ t('{count} on this page', count=result.records|length) }}{% else %}{{ result.total }} {{ tn('record', 'records', result.total) }}{% endif %}</span></div></div>
+<div class="page-heading list-heading"><div class="heading-with-count">
+  <h1>{{ resource.label }}</h1>{% include "quite_admin/_table_pin.html" %}
+  <span class="record-summary">
+    <span class="record-count">{% if cursor_mode or simple %}{{ t('{count} on this page', count=result.records|length) }}{% else %}{{ result.total }} {{ tn('record', 'records', result.total) }}{% endif %}</span>
+    {% if aggregate_url %}<a class="aggregate-link" href="{{ aggregate_url }}" title="{{ t('Selection summary') }}" aria-label="{{ t('Selection summary') }}">{{ aggregate_icon() }}{{ t('Summary') }}</a>{% endif %}
+  </span>
+</div></div>
 <section class="record-list"{% if resource.options.partial_navigation %} data-partial-navigation{% endif %} data-list-return="{{ return_to }}">
   {% if resource.options.partial_navigation %}<p role="alert" class="field-error" hidden data-list-error>{{ t('Could not load records. Try again.') }}</p>{% endif %}
   <div class="list-tools">

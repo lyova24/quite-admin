@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {Store} from '../demo/store.mjs';
 import {filterActivity, activityPage} from '../demo/activity.mjs';
+import {aggregatePage, aggregateRows, canAggregate} from '../demo/aggregates.mjs';
 import {csv, matchingRows, listWindow, exportColumns, listCell} from '../demo/listing.mjs';
 import {recordKey} from '../demo/store.mjs';
 import {
@@ -46,6 +47,76 @@ test('cursor windows traverse both ways and are independent of offset page input
   assert.deepEqual(listWindow(all,new URLSearchParams({before:second.rows[0].key}),true).rows,first.rows);
   const filtered=matchingRows(store,'orders',new URLSearchParams({'f.status.eq':'pending'}));
   assert.equal(listWindow(filtered,new URLSearchParams(),true).hasNext,false);
+});
+
+test('selection summaries include every filtered page and ignore sorting and cursor boundaries', () => {
+  const store = new Store(seed);
+  assert.deepEqual(Object.values(seed.collections).filter(canAggregate).map(item => item.slug).sort(), ['orders','products']);
+  const query = new URLSearchParams({'f.active.eq':'true',page:'2',limit:'5',sort:'price',direction:'desc'});
+  const summary = aggregateRows(store,'products',query);
+  assert.equal(summary.field.name,'price');
+  assert.deepEqual(summary.rows,[{group:null,count:7,nonNull:7,sum:186.5,avg:186.5 / 7,min:16.5,max:42}]);
+  const html = aggregatePage({store,slug:'products',query,back:'#',criteria:[],t:text=>text,e:escapeHTML});
+  assert.match(html, /<dt>Average<\/dt><dd>26\.642857<\/dd>/);
+  query.set('q','Stationery');
+  query.set('field','stock');
+  assert.deepEqual(aggregateRows(store,'products',query).rows,
+    [{group:null,count:2,nonNull:2,sum:219,avg:109.5,min:95,max:124}]);
+  const first = store.collection('orders').records[0];
+  const orders = new URLSearchParams({after:first.key,'r.customer':first.links.customer[0],group_by:'status'});
+  assert.deepEqual(aggregateRows(store,'orders',orders).rows,
+    [{group:'pending',count:2,nonNull:2,sum:84,avg:42,min:42,max:42}]);
+  assert.throws(() => aggregateRows(store,'customers',new URLSearchParams()));
+  for (const bad of ['field=name','group_by=name','field=price&field=stock','field=id','filter=hidden'])
+    assert.throws(() => aggregateRows(store,'products',new URLSearchParams(bad)));
+});
+
+test('summaries report invalid stored amounts without losing the selection or silently rounding', () => {
+  const store = new Store(seed), query = new URLSearchParams();
+  store.collection('orders').records[0].values.total = '1.005';
+  const page = () => aggregatePage({store,slug:'orders',query,back:'#',criteria:[],t:text=>text,e:escapeHTML});
+  assert.match(page(), /role="alert".*2 decimal places/);
+  assert.doesNotMatch(page(), /aggregate-stats/);
+  query.set('field','');
+  assert.match(page(), /<dt>Rows<\/dt><dd>8<\/dd>/);
+});
+
+test('selection summaries distinguish zero, missing measurements and groups with no records', () => {
+  const store = new Store(seed), products = store.collection('products');
+  products.records = ['0.10','0.20',null,'0.00'].map((price,i) => ({values:{price,category:['A','A',null,''][i]}}));
+  const query = new URLSearchParams({group_by:'category'});
+  const page = () => aggregatePage({store,slug:'products',query,back:'#',criteria:[],t:text=>text,e:escapeHTML});
+  const {rows} = aggregateRows(store,'products',query);
+  assert.deepEqual(rows[0],{group:'A',count:2,nonNull:2,sum:0.3,avg:0.15,min:0.1,max:0.2});
+  assert.deepEqual(rows[1],{group:null,count:1,nonNull:0,sum:null,avg:null,min:null,max:null});
+  assert.equal(rows[2].sum,0);
+  assert.match(page(), />NULL<\/th>/);
+  assert.match(page(), />Empty string<\/th>/);
+  query.set('q','missing');
+  assert.match(page(), /No matching records/);
+  query.delete('group_by');
+  assert.equal(page().match(/<dd>—<\/dd>/g).length,4);
+  query.delete('q');
+  assert.equal(aggregateRows(store,'products',query).rows[0].nonNull,3);
+});
+
+test('row counts use the largest 50 groups with stable tie breaking and escape labels', () => {
+  const store = new Store(seed), products = store.collection('products');
+  products.records = Array.from({length:50}, (_,i) => ({values:{category:String(50-i).padStart(2,'0')}}));
+  const query = new URLSearchParams({field:'',group_by:'category'});
+  assert.equal(aggregateRows(store,'products',query).truncated,false);
+  products.records.push({values:{category:'<script>'}},{values:{category:'<script>'}});
+  const {rows,truncated} = aggregateRows(store,'products',query);
+  assert.equal(truncated,true);
+  assert.equal(rows.length,50);
+  assert.deepEqual(rows[0],{group:'<script>',count:2});
+  assert.equal(rows[1].group,'01');
+  assert.equal(rows.at(-1).group,'49');
+  const html = aggregatePage({store,slug:'products',query,back:'#',criteria:['<script>'],t:text=>seed.translations[text]||text,e:escapeHTML});
+  assert.match(html, /Итоги по выборке/);
+  assert.match(html, /Показаны первые 50 групп/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>|Сумма/);
 });
 
 test('history renders both languages/views, escapes values, and retains filters in links',()=>{

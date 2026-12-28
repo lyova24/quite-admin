@@ -44,6 +44,69 @@ For example, `Name contains Alex` AND `Name does not contain test` AND
 sort and page links preserve conditions; the URL can be bookmarked or shared with an
 authorized user. Applying or removing a filter resets pagination.
 
+## Selection summary {#selection-summary}
+
+To check prices across all pages, open **Products** in the [browser demo](browser-demo.md)
+or [local application](quickstart.md#run-the-sample-application). Set **Active** to
+**True** and click **Summary** next to the record count. The page shows results for
+**Price**, the first configured numeric field. Set **Group by** to **Category** and
+click **Calculate**.
+In the initial data, Kitchen has two products priced at 42 and 28, so the sum is 70
+and the average is 35.
+
+The heading above the results shows which field and grouping produced them. After
+changing either option, click **Calculate** to refresh the results. **Back to records**
+returns to the same filters, sort order and page.
+
+**Rows** counts all matches. **With a value** counts rows where the selected field
+is populated. **Sum**, **Average**, **Minimum** and **Maximum** ignore SQL NULL.
+To skip numeric calculations, choose **Row count only**. Grouping is optional. Groups
+are ordered by row count descending, then group value ascending. The page shows
+the first 50 groups and warns when there are more.
+
+When no values are available, numeric results show a dash. Calculation precision
+depends on the database. The page displays averages to six decimal places and
+preserves very small nonzero averages in scientific notation. If a sum exceeds
+the database's numeric range, narrow the selection or choose **Row count only**.
+
+The link opens `GET /admin/models/{slug}/actions/aggregate` with the applied search
+(`q`), field filters (`f.*`) and relationship filters (`r.*`). Set `field=` for
+counts only or choose a numeric field and an optional `group_by`. For example,
+`/admin/models/products/actions/aggregate?f.active.eq=true&field=price&group_by=category`
+reproduces the summary above. Built-in adapters compute the summary in one database
+query over all matches, independent of list sorting, pagination and row checkboxes.
+
+### Enable summaries
+
+For discovered tables with otherwise default options, configure the allowed fields
+as follows. If the tables already have [settings](configuration.md), add these options
+to the existing `ModelOptions` to preserve them.
+
+```python
+from quite_admin import ModelOptions
+
+admin.configure(
+    "products",
+    options=ModelOptions(
+        aggregate_fields=("price", "stock"),
+        group_by_fields=("category", "active"),
+    ),
+)
+admin.configure(
+    "orders",
+    options=ModelOptions(
+        aggregate_fields=("total",),
+        group_by_fields=("status",),
+    ),
+)
+```
+
+Both options default to `()`, disabling summaries. Set only `group_by_fields` for
+`COUNT(*)` by group. Users need both `list` and `view` permissions. Explicitly list
+visible numeric fields for calculations and visible scalar fields for grouping.
+The configuration rejects sensitive fields and fields with custom templates. All built-in adapters,
+including GINO, support the optional [aggregate protocol](custom-adapters.md#aggregate-adapter).
+
 ## Text, dates and missing values
 
 Partial text conditions ignore case; `%`, `_` and `!` are literal characters, not wildcards.

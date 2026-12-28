@@ -195,6 +195,9 @@ class ListingViews:
             foreign_key_cells=await self._foreign_key_cells(
                 request, resource, columns, result.records, row_keys=row_keys, return_to=return_to
             ),
+            aggregate_url=self._summary_link(request, resource)
+            if permissions["view"] and not filter_errors
+            else None,
             bulk_actions=bulk_actions,
             can_import=permissions["edit"]
             and permissions["view"]

@@ -21,6 +21,8 @@ export function initialActivity(seed) {
   const now = new Date();
   const event = (id, days, subject, collection, action, key, changes = [], outcome = "success", status_code = 200) => {
     const at = new Date(now); at.setUTCDate(at.getUTCDate() - days); at.setUTCHours(10, 10 + id, 0, 0);
+    // Sample events must not sort ahead of real edits made earlier in the UTC day.
+    if (at > now) at.setTime(now.getTime());
     return {id, occurred_at: at.toISOString(), subject, display_name: subject === "admin" ? "Demo Admin" : "Olivia Chen", collection, action, key, changes, outcome, status_code};
   };
   return [

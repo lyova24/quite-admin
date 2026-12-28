@@ -27,7 +27,7 @@ Follow the [interface tour](interface-tour.md) for screenshots and a complete wa
 | Screen | Working example |
 | --- | --- |
 | Schedules | Open Create record to edit Date, Date and time or Time and use the calendar icon; existing records also demonstrate microseconds, nullable boolean, multiline TEXT and JSON |
-| Products | Edit a price/stock cell, save or cancel the inline dialog; switch Active directly in the list |
+| Products | Edit a price or stock cell and switch Active directly in the list. Prices must be nonnegative |
 | Import data | Download a [CSV or XLSX template](exports.md#import-data) in **Products** or try [creating orders with customers](exports.md#import-related) in **Orders**. [Review large files](exports.md#import-preview) by page and filter for errors. The demo processes the file locally without sending it to a server |
 | Field samples | Enum choices, UUID, numbers, URL/issue links, multiline and JSON previews, model defaults, read-only timestamps/binary values and an issue-key control with suggestions |
 | Field sample actions | Open a sample and run Publish sample or Archive sample; inspect the changed status and local activity history |
@@ -43,6 +43,7 @@ Follow the [interface tour](interface-tour.md) for screenshots and a complete wa
 | Export data | Select scalar or related columns and download CSV for all matching records, including other pages |
 | Activity history | Sample events for two fictional users plus your own local actions, before/after comparisons, Journal/Table, common filters and a UTC day/range picker |
 | List filters | Text fragments, repeated conditions, numeric/date ranges, sets, SQL NULL, empty text and related records; edit active chips |
+| Selection summary | In **Products**, [compare prices by category](filters.md#selection-summary). In **Orders**, group **Total** by **Status** to see amounts across all pages. Both **Price** and **Total** accept up to eight digits before the decimal point and two after it |
 | Orders | Cursor-style Next/Previous navigation and column sorting, without an exact-total badge |
 | Home / Navigation | Cards and grouped Table list views, pinned/recent tables, global table search and the fixed icon rail |
 | Database schema | Table visibility, expanded fields, M:N junctions, drag and Auto layout |
@@ -94,6 +95,7 @@ The fixed demo store and its request transport run in JavaScript.
 | Local before/after history, user/date filters and both views, including local record/bulk actions | Durable SQLite/PostgreSQL/MySQL storage, `quiteadmin_` tables, initialization and permissions/redaction; the Python example uses `history_level="audit"` to include authentication, exports and failed writes |
 | Timed batches over a local selection, progress and retries in the browser | Server-side background execution and permission checks independent of open browser tabs |
 | Cursor-style navigation over fictional records | Database keyset queries without COUNT/OFFSET and signed, expiring cursors |
+| Summaries over matching local records | A database aggregate query with server-side permissions and filters |
 | CSV export with scalar and related columns, current filters and sorting | XLSX export, batched database relation queries and server export limits |
 | Local checks for required values, choices, UUIDs, numeric bounds and relationship constraints; local rollback and stale-edit checks | Python parsers, Pydantic schemas, OperationHooks and atomic database writes |
 | View-only metadata, record action effects and bulk confirmation/results over local records | Server authorization on every request, Python action handlers and database transactions |

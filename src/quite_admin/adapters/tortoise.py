@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from functools import partial
 from typing import Any
 
 from tortoise import Tortoise
-from tortoise.exceptions import IntegrityError, ValidationError
-from tortoise.expressions import Case, Q, RawSQL, When
+from tortoise.exceptions import IntegrityError, OperationalError, ValidationError
+from tortoise.expressions import Case, Function, Q, RawSQL, When
 from tortoise.fields import JSONField, TextField
 from tortoise.transactions import in_transaction
 
@@ -22,8 +23,21 @@ from quite_admin.pagination import (
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
-from ._queries import tortoise_filters, validate_query
+from ..aggregates import GROUP_LIMIT, AggregateRow, validate_aggregate
+from ._queries import numeric_overflow, tortoise_filters, validate_query
 from ._tortoise_relations import TortoiseRelations
+
+
+class _Metric(Function):
+    """Let group_by() alone control grouping, even when filters introduce JOINs."""
+
+    def __init__(self, function, field):
+        # Tortoise Aggregate would group joined rows by every model column.
+        # Function still resolves the field, its database name and dialect casts.
+        super().__init__(field)
+        self.database_func = partial(Function.database_func, function)
+        # AVG can have more precision than the input column, even for integers.
+        self.populate_field_object = function in {"SUM", "MIN", "MAX"}
 
 
 class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
@@ -90,13 +104,7 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
             for field in (schema or self.describe(model)).fields
         }
 
-    async def list(self, model: type, query: Query) -> RecordPage:
-        return await self._list(model, query)
-
-    async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
-        schema = validate_query(self, model, query)
-        if window:
-            validate_window(schema, query, after, before)
+    def _selection(self, model, query):
         statement = tortoise_filters(model.all(), query)
         for item in query.related:
             statement = statement.filter(
@@ -111,6 +119,58 @@ class TortoiseAdapter(CheckedWrites, TortoiseRelations, WindowReads):
             search.append(Q(**query.search_key))
         if search:
             statement = statement.filter(Q(*search, join_type="OR"))
+        return statement
+
+    async def aggregate(self, model, query, *, field=None, group_by=None) -> list[AggregateRow]:
+        schema = validate_query(self, model, query)
+        validate_aggregate(schema, field, group_by)
+        metrics = {"count": RawSQL("COUNT(*)")}
+        if field is not None:
+            metrics.update(
+                non_null=_Metric("COUNT", field),
+                sum=_Metric("SUM", field),
+                avg=_Metric("AVG", field),
+                min=_Metric("MIN", field),
+                max=_Metric("MAX", field),
+            )
+        # Annotations override real fields in filters and values().
+        prefix = "qa_metric_"
+        names = model._meta.fields | model._meta.db_fields
+        while any(name.casefold().startswith(prefix) for name in names):
+            prefix += "x"
+        annotations = {prefix + key: item for key, item in metrics.items()}
+        statement = self._selection(model, query).annotate(**annotations)
+        columns = list(annotations)
+        if group_by is None:
+            statement = statement.order_by()  # Clear explicit ordering from a custom manager.
+        else:
+            statement = (
+                statement.group_by(group_by)
+                .order_by("-" + prefix + "count", group_by)
+                .limit(GROUP_LIMIT + 1)
+            )
+            columns.append(group_by)
+        try:
+            rows = await statement.values(*columns)
+        except OperationalError as exc:
+            # Tortoise wraps the driver exception for both SQLite and PostgreSQL.
+            cause = exc.args[0] if exc.args else None
+            if numeric_overflow(exc) or numeric_overflow(cause):
+                raise OverflowError("Aggregate result out of range.") from exc
+            raise
+        return [
+            AggregateRow(group=row.get(group_by), **{name: row[prefix + name] for name in metrics})
+            for row in rows
+        ]
+
+    async def list(self, model: type, query: Query) -> RecordPage:
+        return await self._list(model, query)
+
+    async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
+        schema = validate_query(self, model, query)
+        if window:
+            validate_window(schema, query, after, before)
+        statement = self._selection(model, query)
         unpaged = statement
         pk = model._meta.pk_attr
         order = query.order_by or pk

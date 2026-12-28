@@ -1,0 +1,69 @@
+{% extends "quite_admin/base.html" %}
+{% from "quite_admin/_ui.html" import empty_state with context %}
+{% block title %}{{ t('Selection summary') }} · {{ resource.label }} · {{ title }}{% endblock %}
+{% block content %}
+<div class="aggregate">
+  <a class="back-link" href="{{ back_url }}"><span aria-hidden="true">← </span>{{ t('Back to records') }} · {{ resource.label }}</a>
+  <div class="page-heading">
+    <div>
+      <h1>{{ t('Selection summary') }}</h1>
+      <p class="subtitle">{{ t('Includes all matching rows across all pages, regardless of which rows are checked.') }}</p>
+    </div>
+  </div>
+  {% if criteria %}
+  <div class="active-filters" role="group" aria-label="{{ t('Active filters') }}">
+    {% for condition in criteria %}<span class="filter-chip">{{ condition }}</span>{% endfor %}
+  </div>
+  {% endif %}
+  <form class="aggregate-form" method="get" action="{{ summary_url }}" autocomplete="off">
+    {% for name, value in selection_params %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+    {% if aggregate_fields %}
+    <div>
+      <label for="aggregate-field">{{ t('Numeric field') }}</label>
+      <select id="aggregate-field" name="field">
+        <option value=""{% if not selected_field %} selected{% endif %}>{{ t('Row count only') }}</option>
+        {% for field in aggregate_fields %}<option value="{{ field.name }}"{% if selected_field == field.name %} selected{% endif %}>{{ field.label }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    {% if group_fields %}
+    <div>
+      <label for="aggregate-group">{{ t('Group by') }}</label>
+      <select id="aggregate-group" name="group_by">
+        <option value=""{% if not selected_group %} selected{% endif %}>{{ t('No grouping') }}</option>
+        {% for field in group_fields %}<option value="{{ field.name }}"{% if selected_group == field.name %} selected{% endif %}>{{ field.label }}</option>{% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <button class="button primary" type="submit">{{ t('Calculate') }}</button>
+  </form>
+  <p class="aggregate-pending" role="status">{{ t('Settings changed. Select Calculate to update the results.') }}</p>
+  <h2 class="aggregate-caption">{{ metric_label }} <span>· {{ group_label }}</span></h2>
+  {% if not values %}
+  {{ empty_state('No matching records', 'Try different filters or search.') }}
+  {% elif not selected_group %}
+  <dl class="aggregate-stats">
+    {% for heading in headings %}
+    <div class="panel"><dt>{{ heading }}</dt><dd>{{ values[0][loop.index0] }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% else %}
+  {% if truncated %}<p class="aggregate-limit">{{ t('Only the first 50 groups are shown. Narrow the filters to see other groups.') }}</p>{% endif %}
+  <div class="panel table-scroll aggregate-table{% if not selected_field %} aggregate-counts{% endif %}">
+    <table aria-label="{{ t('Selection summary') }}">
+      <thead><tr>
+        {% for heading in headings %}<th scope="col"{% if not loop.first %} class="numeric"{% endif %}>{{ heading }}</th>{% endfor %}
+      </tr></thead>
+      <tbody>
+        {% for row in values %}
+        <tr>
+          <th scope="row" data-label="{{ headings[0] }}">{{ row[0] }}</th>
+          {% for value in row[1:] %}<td class="numeric" data-label="{{ headings[loop.index] }}">{{ value }}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}

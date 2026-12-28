@@ -8,7 +8,6 @@ from anyio import Lock
 from sqlalchemy import (
     JSON,
     MetaData,
-    String,
     Table,
     Text,
     and_,
@@ -24,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.types import TypeEngine
 
 from quite_admin._reads import run_sync
+from quite_admin.aggregates import AggregateRow, validate_aggregate
 from quite_admin.concurrency import CheckedWrites, check_record, guarded
 from quite_admin.errors import Conflict, NotFound, ValidationError
 from quite_admin.pagination import (
@@ -35,7 +35,13 @@ from quite_admin.pagination import (
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
-from ._queries import predicates, search_predicate, validate_query
+from ._queries import validate_query
+from ._sql_aggregates import (
+    aggregate_rows,
+    aggregate_statement,
+    filtered_statement,
+    read_aggregates,
+)
 from ._sql_metadata import related_predicates
 from ._sql_pagination import sorted_page
 from ._sql_relations import SQLRelations
@@ -210,34 +216,38 @@ class SQLAdapter(CheckedWrites, SQLRelations, WindowReads):
     async def list(self, model: Table, query: Query) -> RecordPage:
         return await self._list(model, query)
 
+    def _filtered(self, statement, model, query):
+        related = related_predicates(model, query, self._links(model)) if query.related else ()
+        return filtered_statement(statement, query, model.c.__getitem__, related)
+
+    async def aggregate(
+        self, model: Table, query: Query, *, field: str | None = None, group_by: str | None = None
+    ) -> list[AggregateRow]:
+        schema = validate_query(self, model, query)
+        validate_aggregate(schema, field, group_by)
+
+        def operation(connection: Connection):
+            statement = aggregate_statement(model, model.c.__getitem__, field, group_by)
+            rows = connection.execute(self._filtered(statement, model, query))
+            return aggregate_rows(rows, group_by)
+
+        return await read_aggregates(self._run(operation))
+
     async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
         schema = validate_query(self, model, query)
         if window:
             validate_window(schema, query, after, before)
 
         def operation(connection: Connection) -> RecordPage:
-            statement = (
+            projection = (
                 select(*(model.c[name] for name in query.columns))
                 if query.columns
                 else select(model)
             )
-            projection = statement
-            statement = statement.where(
-                *predicates(
-                    query, model.c.__getitem__, text_column=lambda name: model.c[name].cast(String)
-                )
-            )
-            if query.related:
-                statement = statement.where(*related_predicates(model, query, self._links(model)))
-            search = search_predicate(
-                query, model.c.__getitem__, text_column=lambda name: model.c[name].cast(String)
-            )
-            if search is not None:
-                statement = statement.where(search)
-            unpaged = statement
+            unpaged = self._filtered(projection, model, query)
             statement = sorted_page(
                 projection,
-                statement,
+                unpaged,
                 model,
                 query,
                 schema,

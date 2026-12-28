@@ -91,6 +91,34 @@ when `search_fields` contains only names. Without the flag, lookup keeps text se
 only. `DelegatingAdapter` forwards both capability declarations to its reader.
 Neither capability changes the required API-1 protocol.
 
+## Selection summaries {#aggregate-adapter}
+
+To support [selection summaries](filters.md#selection-summary), implement the optional
+`AggregateAdapter` protocol. The required `Adapter` methods stay unchanged.
+
+```python
+from quite_admin import AggregateAdapter, AggregateRow
+from quite_admin.aggregates import GROUP_LIMIT
+
+async def aggregate(self, model, query, *, field=None, group_by=None) -> list[AggregateRow]:
+    ...
+```
+
+Validate the query and column names against the schema. Apply the same row access
+rules, search, scalar and relationship filters as `list()`. Ignore its pagination,
+projection and sorting. A wrapper that restricts `list()` must explicitly implement
+`aggregate()` with the same restrictions.
+
+Return `AggregateRow(count, non_null=None, sum=None, avg=None, min=None, max=None, group=None)`
+for each group. Use `COUNT(*)` for `count`. When `field` is set, also compute
+`COUNT(field)` and the four numeric aggregates, ignoring NULL. With no non-null
+values, return `non_null=0` and leave the numeric aggregates at `None`.
+
+Without grouping return a single row, even for zero matches. When grouping, return
+the group value in `group` and order by `COUNT(*) DESC`, then by the group column
+ascending. Return up to `GROUP_LIMIT + 1` rows, or an empty list for zero matches.
+The extra row tells the UI there are more than `GROUP_LIMIT` (50) groups.
+
 ## Application services
 
 `DelegatingAdapter` reuses discovery, metadata and reads. Override every write that

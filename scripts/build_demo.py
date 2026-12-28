@@ -189,6 +189,12 @@ async def build(output):
                     "importFields": resource.options.import_fields
                     if resource.options.can_edit and not server_only_writes
                     else [],
+                    "aggregateFields": [
+                        name for name in resource.options.aggregate_fields if name in visible
+                    ],
+                    "groupByFields": [
+                        name for name in resource.options.group_by_fields if name in visible
+                    ],
                     "pagination": resource.options.pagination,
                     "writable": {
                         "create": list(resource.options.writable_fields(schema, True)),
@@ -281,6 +287,7 @@ async def build(output):
                     )
             tour_configs = {}
             table_pins = {}
+            filter_buttons = {}
             for language in ("en", "ru"):
                 translations = Translator(language)
                 demo_context = dict(
@@ -311,6 +318,8 @@ async def build(output):
                 tour_configs[language] = build_tour_config(
                     lambda path: "#" + path, language, "quite-admin-browser-demo-tour"
                 )
+                controls = admin.templates.env.get_template("quite_admin/_filter_controls.html")
+                filter_buttons[language] = controls.make_module(demo_context).add_filter_button()
                 table_pins[language] = {
                     slug: admin.templates.env.get_template("quite_admin/_table_pin.html").render(
                         resource=resource, t=translations.gettext
@@ -378,6 +387,7 @@ async def build(output):
                         "homePages": home_pages,
                         "tourConfigs": tour_configs,
                         "tablePins": table_pins,
+                        "filterButtons": filter_buttons,
                         "importForms": import_forms,
                         "importMessages": {
                             lang: admin._import_messages(Translator(lang).gettext)
@@ -386,6 +396,9 @@ async def build(output):
                         "importIcon": admin.templates.env.get_template(
                             "quite_admin/_icons.html"
                         ).module.import_icon(),
+                        "aggregateIcon": admin.templates.env.get_template(
+                            "quite_admin/_icons.html"
+                        ).module.aggregate_icon(),
                         "historyPeriods": history_periods,
                     },
                     ensure_ascii=False,

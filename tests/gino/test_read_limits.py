@@ -49,6 +49,8 @@ async def test_read_deadline_cancels_blocked_postgresql_query_and_reuses_pool(ba
             await blocker.status("LOCK TABLE items IN ACCESS EXCLUSIVE MODE")
             with pytest.raises(QueryTimeout):
                 await admin._read(adapter.list_window, model, Query())
+            with pytest.raises(QueryTimeout):
+                await admin._read(adapter.aggregate, model, Query(), field="count")
             # The blocked read returned its connection. The host's ordinary
             # queries still run while the admin's table remains locked.
             assert await adapter.db.scalar("SELECT 42") == 42

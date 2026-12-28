@@ -40,12 +40,14 @@ export function csv(collection, rows, columns, store = null) {
   }
   return '\uFEFF' + [columns.map(name=>available.find(column=>column.name===name).label), ...rows.map(row=>columns.map(name=>value(row,name)))].map(row=>row.map(quote).join(',')).join('\r\n')+'\r\n';
 }
-export function matchingRows(store, slug, query) {
+export function matchingRows(store, slug, query, {ordered = true} = {}) {
   const c = store.collection(slug), search = (query.get('q') || '').toLowerCase();
+  const searchFields = c.searchFields ?? c.fields.filter(field=>field.kind==='string').map(field=>field.name);
+  const matches = store.filter(slug, query).filter(row=>!search||searchFields.some(name=>String(row.values[name]??'').toLowerCase().includes(search)));
+  if (!ordered) return matches;
   const sort = c.fields.find(field=>field.name===query.get('sort')) || c.fields[0];
   const direction = query.get('direction')==='desc' ? -1 : 1;
-  const searchFields = c.searchFields ?? c.fields.filter(field=>field.kind==='string').map(field=>field.name);
-  return store.filter(slug, query).filter(row=>!search||searchFields.some(name=>String(row.values[name]??'').toLowerCase().includes(search))).sort((a,b)=>{
+  return matches.sort((a,b)=>{
     const av=a.values[sort.name],bv=b.values[sort.name];
     if((av==null)!==(bv==null))return av==null?1:-1;
     return direction * (['integer','number'].includes(sort.kind)?Number(av)-Number(bv):String(av??'').localeCompare(String(bv??''))) || a.key.localeCompare(b.key);

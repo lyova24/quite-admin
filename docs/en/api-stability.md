@@ -14,7 +14,7 @@ adapters alike. CSV/XLSX export does not require an ORM.
 | Integration | `Admin` constructor, ASGI call, registration/configuration, page registration, FastAPI/Litestar mounting and translation methods |
 | Configuration and data | Constructor arguments, defaults and documented methods of `Field`, `ModelSchema`, `ModelOptions`, `FieldOptions`, `Theme`, `Query`, filters, record pages, relationships, actions and identities |
 | Built-in adapters | Documented constructors, discovery, metadata, CRUD, relationships and checked writes; `SQLAdapter.refresh()` |
-| Extension protocols | `Adapter`, `AuthBackend`, `RelationAdapter`, `CheckedAdapter`, `LoggerProtocol`; hooks and `current_operation()` |
+| Extension protocols | `Adapter`, `AuthBackend`, `RelationAdapter`, `CheckedAdapter`, [`AggregateAdapter`](custom-adapters.md#aggregate-adapter), `LoggerProtocol`, hooks and `current_operation()` |
 | Templates | Template paths, base blocks and context described below |
 
 Names beginning with `_`, ORM-specific implementation helpers, DOM structure, CSS
@@ -33,7 +33,7 @@ to round-trip under adapter API 1. `NotFound`, `Conflict` and `ValidationError` 
 maps field names to messages; exact translated wording is not an API.
 
 The seven required adapter methods stay separate from optional relationships, checked
-writes, extended operators, related filters and key search. Old structural adapters
+writes, extended operators, related filters, key search and aggregation. Old structural adapters
 need no base class or new capability declaration. New capabilities require explicit
 opt-in; the core must not silently pass unsupported queries. Delegation must not bypass
 application-service writes. Changing required adapter methods requires a new

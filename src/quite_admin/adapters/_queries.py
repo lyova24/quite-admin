@@ -6,6 +6,16 @@ from quite_admin.pagination import window_condition, window_ordering
 from quite_admin.schema import TEXT_FILTER_OPERATORS
 
 
+def numeric_overflow(error):
+    """Distinguish SQLite and PostgreSQL aggregate overflows from other DB errors."""
+    state = getattr(error, "sqlstate", None) or getattr(error, "pgcode", None)
+    return (
+        isinstance(error, OverflowError)
+        or state == "22003"
+        or getattr(error, "args", ()) == ("integer overflow",)
+    )
+
+
 def predicates(query, column, *, peewee=False, text_column=None):
     for item in query.filters:
         field = column(item.field)

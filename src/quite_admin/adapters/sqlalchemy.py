@@ -3,12 +3,13 @@ from __future__ import annotations
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
-from sqlalchemy import JSON, Column, String, Text, and_, func, inspect, select
+from sqlalchemy import JSON, Column, Text, and_, func, inspect, select
 from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import Session
 
 from quite_admin._reads import run_sync
+from quite_admin.aggregates import AggregateRow, validate_aggregate
 from quite_admin.concurrency import CheckedWrites, check_record, sqlite_session_lock
 from quite_admin.errors import Conflict, NotFound, ValidationError
 from quite_admin.pagination import (
@@ -20,7 +21,13 @@ from quite_admin.pagination import (
 )
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
-from ._queries import predicates, search_predicate, validate_query
+from ._queries import validate_query
+from ._sql_aggregates import (
+    aggregate_rows,
+    aggregate_statement,
+    filtered_statement,
+    read_aggregates,
+)
 from ._sql_pagination import sorted_page
 from ._sql_timeout import read_timeout, validate_timeout
 from ._sql_types import integer_bounds
@@ -170,52 +177,52 @@ class SQLAlchemyAdapter(CheckedWrites, SQLAlchemyRelations, WindowReads):
     async def list(self, model: type, query: Query) -> RecordPage:
         return await self._list(model, query)
 
+    @staticmethod
+    def _filtered(statement, model, query, column):
+        related = []
+        for item in query.related:
+            prop = inspect(model).relationships[item.relation]
+            condition = and_(
+                *(getattr(prop.mapper.class_, name) == value for name, value in item.key.items())
+            )
+            relation = column(item.relation)
+            related.append(relation.any(condition) if prop.uselist else relation.has(condition))
+        return filtered_statement(statement, query, column, related)
+
+    async def aggregate(
+        self, model: type, query: Query, *, field: str | None = None, group_by: str | None = None
+    ) -> list[AggregateRow]:
+        schema = validate_query(self, model, query)
+        validate_aggregate(schema, field, group_by)
+
+        def operation(session: Session):
+            def column(name):
+                return getattr(model, name)
+
+            statement = aggregate_statement(model, column, field, group_by)
+            rows = session.execute(self._filtered(statement, model, query, column))
+            return aggregate_rows(rows, group_by)
+
+        return await read_aggregates(self._run(operation, read=True))
+
     async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
         schema = validate_query(self, model, query)
         if window:
             validate_window(schema, query, after, before)
 
         def operation(session: Session) -> RecordPage:
-            statement = (
-                select(*(getattr(model, name).label(name) for name in query.columns))
-                if query.columns
-                else select(model)
-            )
-            projection = statement
-            statement = statement.where(
-                *predicates(
-                    query,
-                    lambda name: getattr(model, name),
-                    text_column=lambda name: getattr(model, name).cast(String),
-                )
-            )
-            for item in query.related:
-                prop = inspect(model).relationships[item.relation]
-                condition = and_(
-                    *(
-                        getattr(prop.mapper.class_, name) == value
-                        for name, value in item.key.items()
-                    )
-                )
-                relation = getattr(model, item.relation)
-                statement = statement.where(
-                    relation.any(condition) if prop.uselist else relation.has(condition)
-                )
-            search = search_predicate(
-                query,
-                lambda name: getattr(model, name),
-                text_column=lambda name: getattr(model, name).cast(String),
-            )
-            if search is not None:
-                statement = statement.where(search)
-            unpaged = statement
-
             def column(name):
                 return getattr(model, name)
 
+            projection = (
+                select(*(column(name).label(name) for name in query.columns))
+                if query.columns
+                else select(model)
+            )
+            unpaged = self._filtered(projection, model, query, column)
             statement = sorted_page(
                 projection,
-                statement,
+                unpaged,
                 inspect(model).persist_selectable,
                 query,
                 schema,

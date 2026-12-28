@@ -7,6 +7,7 @@
 - Run confirmed CSV and XLSX imports as background jobs in batches of 50. Track progress, pause, resume or cancel, then review results, download errors by source row and retry failures. Each import confirmation is single-use.
 - Create or edit a related record in a side panel, keep the parent draft and refresh the selection after saving. The related record saves independently. Try it on an order and its customer.
 - Enable background bulk actions across a filtered table with `bulk_all=True`. Review the selection, pause or resume work, cancel, download errors and retry failed rows. Use the built-in asyncio worker or enqueue IDs with `Admin(job_executor=...)`.
+- Configure `aggregate_fields` and `group_by_fields` for selection summaries. Count matching records and compare sums, averages, minimums and maximums across all pages in one database query. Try Products or Orders in the examples and browser demo. Custom adapters can implement `AggregateAdapter`.
 
 ## 0.9.7 — 2026-12-24
 

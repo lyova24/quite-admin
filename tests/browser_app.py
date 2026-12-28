@@ -332,6 +332,8 @@ fast_admin.configure(
     options=ModelOptions(
         list_fields=("id", "name", "count", "active", "customer_id"),
         import_fields=("count",),
+        aggregate_fields=("count",),
+        group_by_fields=("active",),
         pagination="cursor",
         partial_navigation=True,
     ),

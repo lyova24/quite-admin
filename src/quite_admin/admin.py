@@ -26,6 +26,7 @@ from starlette.templating import Jinja2Templates
 from starlette.types import Receive, Scope, Send
 
 from ._admin import updates
+from ._admin.aggregates import AggregateViews
 from ._admin.bulk import BulkViews
 from ._admin.exporting import ExportViews
 from ._admin.foreign_keys import ForeignKeyViews
@@ -159,6 +160,7 @@ class Source:
 
 
 class Admin(
+    AggregateViews,
     BulkViews,
     HistoryViews,
     JobViews,
@@ -292,6 +294,7 @@ class Admin(
             Route("/models/{slug}/jobs/{job}/results", self._job_results),
             Route("/models/{slug}/jobs/{job}/errors.csv", self._job_errors),
             Route("/models/{slug}/jobs/{job}", self._job_view, methods=["GET", "POST"]),
+            Route("/models/{slug}/actions/aggregate", self._aggregate),
             Route("/models/{slug}/actions/bulk", self._bulk, methods=["POST"]),
             Route("/models/{slug}/actions/import", self._import, methods=["GET", "POST"]),
             Route("/models/{slug}/relationships/{relation}/options", self._relation_options),

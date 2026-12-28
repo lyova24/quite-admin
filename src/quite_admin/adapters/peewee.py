@@ -10,6 +10,7 @@ from uuid import UUID
 import peewee as pw
 
 from quite_admin._reads import run_sync
+from quite_admin.aggregates import GROUP_LIMIT, AggregateRow, validate_aggregate
 from quite_admin.concurrency import CheckedWrites, check_record, guarded
 from quite_admin.errors import Conflict, NotFound, ValidationError
 from quite_admin.pagination import (
@@ -22,7 +23,7 @@ from quite_admin.pagination import (
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
 from ._peewee_relations import PeeweeRelations
-from ._queries import paginate, predicates, search_predicate, validate_query
+from ._queries import numeric_overflow, paginate, predicates, search_predicate, validate_query
 
 
 class PeeweeAdapter(CheckedWrites, PeeweeRelations, WindowReads):
@@ -154,33 +155,73 @@ class PeeweeAdapter(CheckedWrites, PeeweeRelations, WindowReads):
     async def list(self, model: type, query: Query) -> RecordPage:
         return await self._list(model, query)
 
+    def _filtered_select(self, model, query, *columns):
+        def column(name):
+            return getattr(model, name)
+
+        statement = model.select(*columns)
+        for condition in self._filter_conditions(model, query):
+            statement = statement.where(condition)
+        if query.filters:
+            statement = statement.where(*predicates(query, column, peewee=True))
+        search = search_predicate(query, column, peewee=True)
+        if search is not None:
+            statement = statement.where(search)
+        return statement
+
+    async def aggregate(
+        self, model: type, query: Query, *, field: str | None = None, group_by: str | None = None
+    ) -> list[AggregateRow]:
+        schema = validate_query(self, model, query)
+        validate_aggregate(schema, field, group_by)
+
+        def operation() -> list[AggregateRow]:
+            count = pw.fn.COUNT(pw.SQL("*"))
+            columns = [count.alias("count")]
+            if field is not None:
+                value = getattr(model, field)
+                columns.extend(
+                    (
+                        pw.fn.COUNT(value).alias("non_null"),
+                        pw.fn.SUM(value).alias("sum"),
+                        pw.fn.AVG(value).alias("avg"),
+                        pw.fn.MIN(value).alias("min"),
+                        pw.fn.MAX(value).alias("max"),
+                    )
+                )
+            if group_by is not None:
+                group = getattr(model, group_by)
+                columns.append(group.alias("group"))
+            statement = self._filtered_select(model, query, *columns)
+            if group_by is not None:
+                statement = (
+                    statement.group_by(group)
+                    .order_by(count.desc(), group.asc())
+                    .limit(GROUP_LIMIT + 1)
+                )
+            return [AggregateRow(**row) for row in statement.dicts()]
+
+        try:
+            return await self._run(model, operation)
+        except (pw.OperationalError, ValidationError) as exc:
+            cause = exc.__cause__ if isinstance(exc, ValidationError) else exc
+            error = getattr(cause, "orig", cause)
+            if numeric_overflow(error):
+                raise OverflowError from exc
+            raise
+
     async def _list(self, model, query, *, after=None, before=None, window=False, simple=False):
         schema = validate_query(self, model, query)
         if window:
             validate_window(schema, query, after, before)
 
         def operation() -> RecordPage:
-            statement = (
-                model.select(*(getattr(model, name) for name in query.columns))
-                if query.columns
-                else model.select()
-            )
-            for condition in self._filter_conditions(model, query):
-                statement = statement.where(condition)
-            if query.filters:
-                statement = statement.where(
-                    *predicates(query, lambda name: getattr(model, name), peewee=True)
-                )
-            search = search_predicate(query, lambda name: getattr(model, name), peewee=True)
-            if search is not None:
-                statement = statement.where(search)
-            unpaged = statement
-
             def column(name):
                 return getattr(model, name)
 
+            unpaged = self._filtered_select(model, query, *map(column, query.columns or ()))
             statement = paginate(
-                statement,
+                unpaged,
                 query,
                 schema,
                 column,

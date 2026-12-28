@@ -5,12 +5,13 @@ from contextlib import asynccontextmanager
 from typing import Any
 from uuid import UUID
 
-from asyncpg import DataError, IntegrityConstraintViolationError
+from asyncpg import DataError, IntegrityConstraintViolationError, NumericValueOutOfRangeError
 from gino import Gino
-from sqlalchemy import JSON, String, Text, and_, func, select
+from sqlalchemy import JSON, Text, and_, func, select
 from sqlalchemy.dialects import registry
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
+from quite_admin.aggregates import AggregateRow, validate_aggregate
 from quite_admin.concurrency import CheckedWrites, check_record
 from quite_admin.errors import Conflict, NotFound, ValidationError
 from quite_admin.pagination import (
@@ -22,7 +23,8 @@ from quite_admin.pagination import (
 from quite_admin.schema import FILTER_OPERATORS, Field, ModelSchema, Query, RecordPage
 
 from ._gino_relations import GinoRelations
-from ._queries import predicates, search_predicate, validate_query
+from ._queries import validate_query
+from ._sql_aggregates import aggregate_rows, aggregate_statement, filtered_statement
 from ._sql_pagination import sorted_page
 from ._sql_types import integer_bounds
 
@@ -139,6 +141,25 @@ class GinoAdapter(CheckedWrites, GinoRelations):
         self.describe(model).validate_key(key)
         return and_(*(getattr(model, name) == value for name, value in key.items()))
 
+    async def aggregate(
+        self, model: type, query: Query, *, field: str | None = None, group_by: str | None = None
+    ) -> list[AggregateRow]:
+        schema = validate_query(self, model, query)
+        validate_aggregate(schema, field, group_by)
+
+        def column(name):
+            return getattr(model, name)
+
+        statement = aggregate_statement(self._table(model), column, field, group_by, legacy=True)
+        statement = filtered_statement(
+            statement, query, column, self._filter_conditions(model, query)
+        )
+        async with self.db.acquire(reuse=False, reusable=False) as connection:
+            try:
+                return aggregate_rows(await connection.all(statement), group_by)
+            except NumericValueOutOfRangeError as exc:
+                raise OverflowError from exc
+
     async def _page(
         self,
         model: type,
@@ -158,30 +179,16 @@ class GinoAdapter(CheckedWrites, GinoRelations):
             statement = statement.with_only_columns(
                 [getattr(model, name).label(name) for name in query.columns]
             ).execution_options(model=None, return_model=False)
-        projection = statement
-        conditions = list(
-            predicates(
-                query,
-                lambda name: getattr(model, name),
-                text_column=lambda name: getattr(model, name).cast(String),
-            )
-        )
-        conditions.extend(self._filter_conditions(model, query))
-        if condition is not None:
-            conditions.append(condition)
 
         def column(name):
             return getattr(model, name)
 
-        search = search_predicate(
-            query,
-            lambda name: getattr(model, name),
-            text_column=lambda name: getattr(model, name).cast(String),
+        projection = statement
+        statement = filtered_statement(
+            projection, query, column, self._filter_conditions(model, query)
         )
-        if search is not None:
-            conditions.append(search)
-        for expression in conditions:
-            statement = statement.where(expression)
+        if condition is not None:
+            statement = statement.where(condition)
         # One operation-scoped connection; reads never open/commit a transaction.
         async with self.db.acquire(reuse=False, reusable=False) as connection:
             rows = await connection.all(

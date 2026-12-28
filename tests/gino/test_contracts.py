@@ -21,6 +21,13 @@ from tests.test_adapters import (
     test_text_filter_contract_is_literal_and_case_insensitive,
     test_typed_filters_and_projection,
 )
+from tests.test_aggregates import (
+    test_aggregate_limits_groups_by_size_then_value,
+    test_aggregate_preserves_empty_null_and_large_numeric_values,
+    test_aggregate_respects_related_filters_and_nullable_foreign_keys,
+    test_aggregate_uses_the_entire_filtered_selection,
+    test_aggregate_validates_fields_and_query,
+)
 from tests.test_batch_relations import (
     test_batched_relationships_match_individual_reads_and_report_truncation,
 )

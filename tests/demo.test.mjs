@@ -147,6 +147,28 @@ test("numeric equality, zero and strict comparisons filter the demo correctly", 
   assert.equal(rows.length, 2);
 });
 
+test("demo prices and order totals enforce decimal limits without rounding saved input", () => {
+  const store = new Store(seed);
+  for (const [slug, field] of [["products","price"], ["orders","total"]]) {
+    const {key} = store.collection(slug).records[0];
+    const save = value => store.save(slug, key, {[field]:value}, {});
+    for (const raw of ["99999999.99", "001.2300", "1e-2"]) {
+      save(raw);
+      assert.equal(store.record(slug, key).values[field], raw);
+    }
+    for (const raw of ["1.005", "100000000", "1e-3", "1.00000000000000001"])
+      assert.throws(() => save(raw), /2 decimal places/);
+    assert.equal(store.record(slug, key).values[field], "1e-2");
+    if (slug === "products") assert.throws(() => save("-0.01"), /zero or more/);
+    else save("-99999999.99");
+  }
+  assert.throws(() => store.save("products", null, {price:"1.005"}, {}), /2 decimal places/);
+  const order = store.collection("orders").records[0];
+  order.values.total = "1.005";
+  store.save("orders", order.key, {status:"completed"}, {});
+  assert.equal(store.record("orders", order.key).values.total, "1.005");
+});
+
 
 test("text fragments, repeated conditions, membership and NULL work in the demo", () => {
   const store = new Store(seed);

@@ -6,11 +6,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from gino import Gino
+from gino.dialects.asyncpg import DBAPICursor
 from sqlalchemy import Computed, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
 
-from quite_admin import ModelOptions, Query, RelationAdapter
+from quite_admin import AggregateRow, ModelOptions, Query, RelationAdapter
 from quite_admin.adapters import Adapter
 from quite_admin.adapters.gino import GinoAdapter
 from quite_admin.errors import Conflict, NotFound
@@ -112,6 +113,51 @@ async def test_postgresql_scalar_types_composite_identity_and_aliases(db):
     assert (await adapter.list(Entry, Query(search="AFTER", search_fields=("title",)))).total == 1
     await adapter.delete(Entry, identity)
     assert await adapter.get(Entry, identity) is None
+
+
+async def test_aggregate_preserves_decimal_precision_and_aliases_in_one_query(db, monkeypatch):
+    class Entry(db.Model):
+        __tablename__ = "entries"
+        id = db.Column(db.Integer, primary_key=True)
+        name = db.Column("db_name", db.String)
+        amount = db.Column("db_amount", db.Numeric(24, 4))
+        category = db.Column("db_category", db.String)
+
+    await db.gino.create_all()
+    adapter = GinoAdapter(db)
+    amount = Decimal("9007199254740993.0001")
+    for name, value in (("100% A", amount), ("100% B", amount), ("1000 C", Decimal("1"))):
+        await adapter.create(Entry, {"name": name, "category": "A", "amount": value})
+    statements = []
+    execute = DBAPICursor.async_execute
+
+    async def capture(cursor, query, *args, **kwargs):
+        statements.append(" ".join(query.lower().split()))
+        return await execute(cursor, query, *args, **kwargs)
+
+    monkeypatch.setattr(DBAPICursor, "async_execute", capture)
+    query = Query(search="100%", search_fields=("name",), columns=("id",), limit=1, offset=20)
+    rows = await adapter.aggregate(Entry, query, field="amount", group_by="category")
+    assert rows == [AggregateRow(2, 2, amount * 2, amount, amount, amount, "A")]
+    assert len(statements) == 1
+    sql = statements[0]
+    assert "sum(entries.db_amount)" in sql and "group by entries.db_category" in sql
+    assert "entries.db_name" in sql and "offset" not in sql
+
+
+async def test_aggregate_reports_postgresql_float_overflow(db):
+    class Reading(db.Model):
+        __tablename__ = "readings"
+        id = db.Column(db.Integer, primary_key=True)
+        value = db.Column(db.Float)
+
+    await db.gino.create_all()
+    adapter = GinoAdapter(db)
+    for _ in range(2):
+        await adapter.create(Reading, {"value": 1e308})
+    with pytest.raises(OverflowError):
+        await adapter.aggregate(Reading, Query(), field="value")
+    assert await adapter.aggregate(Reading, Query()) == [AggregateRow(count=2)]
 
 
 async def test_composite_fk_and_junction_with_column_aliases(db):

@@ -2,6 +2,7 @@ from .activity import ActivityDetails, FieldChange, HistoryLevel
 from .adapters.base import ADAPTER_API_VERSION
 from .adapters.delegating import DelegatingAdapter
 from .admin import TEMPLATE_API_VERSION, Admin, Page
+from .aggregates import AggregateAdapter, AggregateRow
 from .auth import AuthBackend, Identity, PasswordAuth, hash_password, verify_password
 from .concurrency import CheckedAdapter, WriteGuard
 from .config import FieldOptions, ModelOptions, RecordAction
@@ -32,6 +33,8 @@ __all__ = [
     "ActivityDetails",
     "FieldChange",
     "ActivityPage",
+    "AggregateAdapter",
+    "AggregateRow",
     "Document",
     "SQLiteStore",
     "StorageConflict",

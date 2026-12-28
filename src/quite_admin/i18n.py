@@ -116,6 +116,37 @@ RUSSIAN = {
     "Copy": "Копировать",
     "Value copied": "Значение скопировано",
     "Copy the selected value with Ctrl+C or ⌘C.": "Скопируйте выделенное значение: Ctrl+C или ⌘C.",
+    "Summary": "Итоги",
+    "Selection summary": "Итоги по выборке",
+    "Includes all matching rows across all pages, regardless of which rows are checked.": (
+        "Учитываются все подходящие записи со всех страниц. Отметки строк не влияют на расчёт."
+    ),
+    "Settings changed. Select Calculate to update the results.": (
+        "Настройки изменились. Нажмите «Рассчитать», чтобы обновить итоги."
+    ),
+    "Numeric field": "Числовое поле",
+    "Row count only": "Только количество строк",
+    "Group by": "Группировать по",
+    "No grouping": "Без группировки",
+    "Calculate": "Рассчитать",
+    "Rows": "Строки",
+    "With a value": "Заполнено",
+    "Sum": "Сумма",
+    "Average": "Среднее",
+    "Minimum": "Минимум",
+    "Maximum": "Максимум",
+    "Only the first 50 groups are shown. Narrow the filters to see other groups.": (
+        "Показаны первые 50 групп. Уточните фильтры, чтобы увидеть остальные."
+    ),
+    "Invalid summary options.": "Некорректные параметры расчёта.",
+    "Correct the filters before calculating the summary.": (
+        "Исправьте фильтры перед расчётом итогов."
+    ),
+    "The total is too large. Narrow the filters.": "Сумма слишком велика. Уточните фильтры.",
+    "Enter a price of zero or more.": "Укажите цену не ниже нуля.",
+    "Enter an amount with at most 8 whole digits and 2 decimal places.": (
+        "Введите сумму, в которой не больше 8 цифр до запятой и 2 после неё."
+    ),
     "Import data": "Загрузить данные",
     "Data import": "Импорт данных",
     "Preview changes": "Предпросмотр",

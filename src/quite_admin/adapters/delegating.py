@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ..aggregates import aggregate_reader
 from ..pagination import WindowAdapter, slice_reader
 from ..schema import LEGACY_FILTER_OPERATORS, Query, RecordPage
 from .base import Adapter
@@ -33,6 +34,22 @@ class DelegatingAdapter:
             and not hasattr(self, "list_slice")
         ):
             self.list_slice = self._list_slice
+
+        if (
+            aggregate_reader(delegate) is not None
+            and getattr(self.list, "__func__", None) is DelegatingAdapter.list
+            and not hasattr(type(self), "list_slice")
+            and not hasattr(type(self), "list_window")
+            and not hasattr(self, "aggregate")
+        ):
+            self.aggregate = self._aggregate
+
+    async def _aggregate(self, model, query, *, field=None, group_by=None):
+        read = aggregate_reader(self.delegate)
+        if read is None or getattr(self.list, "__func__", None) is not DelegatingAdapter.list:
+            raise ValueError("Implement aggregate explicitly when overriding list.")
+        query.validate(self.describe(model))
+        return await read(model, query, field=field, group_by=group_by)
 
     async def _list_slice(self, model, query):
         read = slice_reader(self.delegate)

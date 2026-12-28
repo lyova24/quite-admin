@@ -84,6 +84,8 @@ For reflection, use `admin.configure("table_name", options=...)` without a model
 | `exclude` | Hide fields and reject writes and searches against them |
 | `search_fields` | Text fields used by search |
 | `filter_fields` | Visible scalar filters; `None` discovers supported fields, `()` disables them |
+| `aggregate_fields` | Numeric fields for the [selection summary](filters.md#selection-summary). Defaults to `()`. The first field is selected on opening |
+| `group_by_fields` | Scalar fields for grouping [all matching rows](filters.md#selection-summary). Defaults to `()`. Can be used alone for counts |
 | `relations`, `readonly_relations` | Available relationship editors and read-only links |
 | `record_label` | Field used to label records in relationship selectors |
 | `fields` | Labels, help text and per-field read-only settings |
