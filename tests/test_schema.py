@@ -1,7 +1,7 @@
 from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, StrEnum
 from uuid import UUID, uuid4
 
 import pytest
@@ -13,6 +13,18 @@ from quite_admin.errors import NotFound, ValidationError
 class Status(Enum):
     DRAFT = "draft"
     ACTIVE = "active"
+
+
+def test_text_formatting_preserves_custom_formatters_json_and_string_enums():
+    class Label(StrEnum):
+        PUBLISHED = "published"
+
+    field = Field("label")
+    assert field.format("Заголовок") == "Заголовок"
+    formatted = field.format(Label.PUBLISHED)
+    assert type(formatted) is str and formatted == "published"
+    assert Field("data", kind="json").format("value") == '"value"'
+    assert Field("label", formatter=str.upper).format("example") == "EXAMPLE"
 
 
 @pytest.mark.parametrize("collision", ["bulk", "record", "shared"])

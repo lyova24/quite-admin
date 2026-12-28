@@ -27,8 +27,9 @@ require the optional `RelationAdapter` and `BatchRelationAdapter` contracts.
 
 ## Formats and safety
 
-The XLSX writer compresses one worksheet row at a time to limit memory use.
-The server still checks the entire file before starting the download. If the file
+To limit memory use, the CSV writer encodes each row directly into the output buffer.
+The XLSX writer encodes and compresses worksheet rows in small batches.
+The server checks the entire file before starting the download. If the file
 exceeds a limit, narrow the list with a filter and try again.
 
 - CSV: UTF-8 with BOM, comma-separated and quoted with embedded newlines. Spreadsheet
@@ -57,6 +58,36 @@ Open **Export data** in the list toolbar. On phones the actions appear below sea
 Scroll inside the panel to reach **Download** when many columns are available.
 Escape or a click outside closes the panel. Without JavaScript, use the download
 icon again to close it.
+
+### XLSX acceleration {#xlsx-acceleration}
+
+When you run `python -m pip install quite-admin`, pip selects a compatible wheel with
+the C extension if available. Otherwise it installs the universal Python wheel.
+Both builds share a package name and version. Neither requires a C compiler on the server.
+
+The extension encodes cell text as XML for XLSX exports and blank import templates.
+If the extension cannot be imported, quite-admin uses the Python encoder automatically.
+Both preserve the same cell contents, permissions and size limits. Both builds use
+the same Python code for CSV export, reading uploaded files and preparing previews.
+No changes to `Admin` are needed.
+
+To install without the C extension in a fresh environment, build quite-admin from
+source with the default settings. Other dependencies can still use wheels.
+
+```bash
+python -m pip install --no-binary=quite-admin quite-admin
+```
+
+For an existing installation, run these commands in the application's environment
+using a POSIX shell. They keep the installed version and leave dependencies unchanged.
+
+```bash
+version=$(python -c 'from importlib.metadata import version; print(version("quite-admin"))')
+python -m pip install --force-reinstall --no-deps --no-cache-dir --no-binary=quite-admin "quite-admin==$version"
+```
+
+Restart the application workers. Keep `--no-binary=quite-admin` on future upgrades
+if you want to continue using the Python encoder.
 
 ## Related columns in custom adapters
 
@@ -209,7 +240,9 @@ Append `?template=csv` or `?template=xlsx` to download a template. The form send
 the file and then the confirmation in separate CSRF-protected `POST` requests to
 the same path. A successful confirmation redirects to the job with HTTP 303.
 
-Preview uses field parsers and any configured `create_schema` or `update_schema`.
+With standard `ModelOptions`, each preview and each worker batch prepares writable
+fields once for creates and once for updates as needed. Field parsers and any
+configured `create_schema` or `update_schema` still validate individual rows.
 Each signed confirmation covers the reviewed options and rows, is valid for up to
 15 minutes in the same session and works once. Reusing it returns HTTP 400.
 

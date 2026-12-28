@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from quite_admin import Activity, Document, SQLiteStore, StorageConflict, StorageError
 from quite_admin.activity import ActivityDetails, FieldChange
-from quite_admin.storage import create_store
+from quite_admin.storage import _job_session, create_store
 from quite_admin.stores.sqlalchemy import SQLAlchemyStore
 
 from .databases import server_url, sqlalchemy_url
@@ -77,6 +77,66 @@ async def test_documents_are_versioned_persistent_and_optimistically_locked(stor
         await store.delete_document("sales", expected_revision=1)
     await store.delete_document("sales", expected_revision=2)
     assert await store.get_document("sales") is None
+
+
+async def test_sqlite_job_commits_each_step_and_recovers_after_conflict(tmp_path):
+    store = SQLiteStore(tmp_path / "jobs.db")
+    observer = SQLiteStore(store.path)
+    document = Document("job", "progress", "alice", {"step": 1})
+    finished = asyncio.Event()
+
+    async def read_after_job():
+        await finished.wait()
+        return await store.get_document(document.key)
+
+    async with _job_session(store):
+        first = await store.save_document(document)
+        assert await observer.get_document(document.key) == first
+        second = await observer.save_document(
+            replace(document, payload={"step": 2}), expected_revision=first.revision
+        )
+        with pytest.raises(StorageConflict):
+            await store.save_document(document, expected_revision=first.revision)
+        third = await store.save_document(
+            replace(document, payload={"step": 3}), expected_revision=second.revision
+        )
+        assert await observer.get_document(document.key) == third
+        # A task created by a hook can outlive the job and inherit its context.
+        reader = asyncio.create_task(read_after_job())
+    finished.set()
+    assert await reader == third
+
+
+async def test_sqlite_job_cancellation_during_cleanup_closes_connection(tmp_path, monkeypatch):
+    from anyio import to_thread
+
+    store = SQLiteStore(tmp_path / "jobs.db")
+    closing = asyncio.Event()
+    release = asyncio.Event()
+    run_sync = to_thread.run_sync
+
+    async def wait_on_close(func, *args):
+        if func == store._close_job:
+            closing.set()
+            await release.wait()
+        return await run_sync(func, *args)
+
+    async def worker():
+        nonlocal connection
+        async with _job_session(store):
+            await store.initialize()
+            connection = store._job.get().connection
+
+    connection = None
+    monkeypatch.setattr(to_thread, "run_sync", wait_on_close)
+    task = asyncio.create_task(worker())
+    await asyncio.wait_for(closing.wait(), timeout=5)
+    task.cancel()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        connection.execute("SELECT 1")
 
 
 async def test_document_size_json_and_exact_keys(store):

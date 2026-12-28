@@ -5,9 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from itertools import chain
-from xml.etree.ElementTree import Element, SubElement, tostring
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from starlette.exceptions import HTTPException
@@ -22,6 +21,53 @@ FORMATS = {
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 }
 _XML_INVALID = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
+_BATCH_ROWS = 64
+_BATCH_CHARS = 128 * 1024
+_Row = Sequence[str | None]
+
+
+def _batches(rows: Iterable[_Row]) -> Iterator[list[_Row]]:
+    """Keep short rows together and write unusually large rows individually."""
+    batch = []
+    chars = 0
+    for row in rows:
+        size = sum(len(value) for value in row if value)
+        if batch and (len(batch) == _BATCH_ROWS or chars + size > _BATCH_CHARS):
+            yield batch
+            batch = []
+            chars = 0
+        batch.append(row if isinstance(row, (list, tuple)) else tuple(row))
+        chars += size
+    if batch:
+        yield batch
+
+
+def _encode_xlsx_rows_python(batch: list[_Row]) -> bytes:
+    """Only cell text is dynamic. Keep it literal, including formula-like strings."""
+    parts = []
+    append = parts.append
+    clean = _XML_INVALID.sub
+    for row in batch:
+        if not row:
+            append("<row />")
+            continue
+        append("<row>")
+        for value in row:
+            text = clean("", value) if value else ""
+            if text:
+                append('<c t="inlineStr"><is><t xml:space="preserve">')
+                append(text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                append("</t></is></c>")
+            else:
+                append('<c t="inlineStr"><is><t xml:space="preserve" /></is></c>')
+        append("</row>")
+    return "".join(parts).encode("utf-8")
+
+
+try:
+    from ._speedups import encode_xlsx_rows as _encode_xlsx_rows
+except ImportError:
+    _encode_xlsx_rows = _encode_xlsx_rows_python
 
 
 def _xlsx(headers: Sequence[str], rows: Sequence[Sequence[str | None]]) -> bytes:
@@ -74,7 +120,7 @@ def _xlsx(headers: Sequence[str], rows: Sequence[Sequence[str | None]]) -> bytes
             '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/>'
             "</cellStyles></styleSheet>",
         )
-        # Compress one row at a time. A full XML tree costs several objects per cell.
+        # Feed bounded XML fragments to the compressor without building a sheet tree.
         with archive.open("xl/worksheets/sheet1.xml", "w") as sheet:
             sheet.write(
                 (
@@ -84,50 +130,66 @@ def _xlsx(headers: Sequence[str], rows: Sequence[Sequence[str | None]]) -> bytes
                     "<sheetData>"
                 ).encode()
             )
-            for values in chain((headers,), rows):
-                row = Element("row")
-                for value in values:
-                    cell = SubElement(row, "c", t="inlineStr")
-                    text = SubElement(SubElement(cell, "is"), "t", {"xml:space": "preserve"})
-                    text.text = _XML_INVALID.sub("", value or "")
-                sheet.write(tostring(row, encoding="utf-8"))
+            for batch in _batches(chain((headers,), rows)):
+                sheet.write(_encode_xlsx_rows(batch))
             sheet.write(b"</sheetData></worksheet>")
     return output.getvalue()
 
 
+def _check_size(size: int) -> None:
+    if size > MAX_BYTES:
+        raise HTTPException(413, "Export is too large. Narrow the filters.")
+
+
+def _csv(rows: Iterable[_Row]) -> bytes:
+    # Encode each row directly into the response buffer, including the BOM exactly once.
+    output = io.BytesIO()
+    with io.TextIOWrapper(output, encoding="utf-8-sig", newline="", write_through=True) as text:
+        writer = csv.writer(text)
+        for row in rows:
+            escaped = []
+            for value in row:
+                if value:
+                    first = value[0]
+                    if first in "\t\r\n=+-@" or (
+                        first.isspace() and value.lstrip().startswith(("=", "+", "-", "@"))
+                    ):
+                        value = "'" + value
+                escaped.append(value)
+            writer.writerow(escaped)
+            _check_size(output.tell())
+        return output.getvalue()
+
+
 def download(slug: str, format: str, headers: list[str], rows: list[list[str | None]]) -> Response:
     """All values are text to preserve Decimal, UUID and large integer precision."""
+    size = sum(
+        len(value) if value.isascii() else len(value.encode("utf-8"))
+        for row in rows
+        for value in row
+        if value
+    )
+    return _download(slug, format, headers, rows, size)
+
+
+def _download(
+    slug: str, format: str, headers: list[str], rows: list[list[str | None]], row_bytes: int
+) -> Response:
+    # The export view already counted row bytes while formatting and enforcing the limit.
+    _check_size(row_bytes + sum(len(name.encode("utf-8")) for name in headers))
     # Check before rendering; XLSX has a per-cell text limit of 32767 UTF-16 units.
-    if (
-        sum(len((value or "").encode("utf-8")) for row in chain((headers,), rows) for value in row)
-        > MAX_BYTES
-    ):
-        raise HTTPException(413, "Export is too large. Narrow the filters.")
     if format == "xlsx":
+        # Each code point occupies at most two UTF-16 units.
         if any(
-            len((v or "").encode("utf-16-le")) > 65534
+            v and len(v) > 16_383 and len(v.encode("utf-16-le")) > 65_534
             for row in chain((headers,), rows)
             for v in row
         ):
             raise HTTPException(413, "A cell exceeds the XLSX text limit. Choose CSV.")
         content = _xlsx(headers, rows)
+        _check_size(len(content))
     elif format == "csv":
-        output = io.StringIO(newline="")
-        writer = csv.writer(output)
-        for row in chain((headers,), rows):
-            writer.writerow(
-                "'" + value
-                if value
-                and (
-                    value.startswith(("\t", "\r", "\n"))
-                    or value.lstrip().startswith(("=", "+", "-", "@"))
-                )
-                else value
-                for value in row
-            )
-        content = output.getvalue().encode("utf-8-sig")
-    if len(content) > MAX_BYTES:
-        raise HTTPException(413, "Export is too large. Narrow the filters.")
+        content = _csv(chain((headers,), rows))
     return Response(
         content,
         media_type=FORMATS[format],

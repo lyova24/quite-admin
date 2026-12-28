@@ -8,10 +8,14 @@ authenticated request.
 
 ## Default SQLite
 
-The built-in `SQLiteStore` uses Python's standard library. Connections are opened in
-worker threads for one operation and closed afterwards. It enables WAL, waits up to
-15 seconds for locks, and creates new directories/files with private permissions.
-Existing user-owned permissions are preserved.
+The built-in `SQLiteStore` uses Python's standard library. It enables WAL, waits up to
+15 seconds for locks and creates new files and directories with private permissions.
+It preserves permissions on existing files.
+
+By default, each storage operation opens and closes its own connection in a worker
+thread. During an import or bulk action, the background worker reuses one connection
+until it stops. Each progress update still commits separately, so other workers can
+read it while the job runs. No configuration change is needed.
 
 Use a stable, writable directory. In containers, mount persistent storage at the
 directory containing the file. Do not use a temporary directory for durable history.

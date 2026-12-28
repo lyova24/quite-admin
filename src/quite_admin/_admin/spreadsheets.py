@@ -38,13 +38,12 @@ def _csv_rows(data: bytes) -> Rows:
     # Look only at the first header field, ignoring separators inside quoted names.
     separator = re.match(r'(?:"(?:[^"]|"")*"|[^",;\r\n]*)([,;])', text.lstrip("\r\n"))
     delimiter = separator[1] if separator else ","
-    # The csv module's strict mode still permits a stray quote in an unquoted cell.
-    quoted = False
-    for pos, char in enumerate(text):
-        if char == '"':
-            if not quoted and pos and text[pos - 1] not in (delimiter, '"', "\r", "\n"):
-                raise ValueError
-            quoted = not quoted
+    # Strict csv still permits stray quotes in unquoted cells. Visit only opening
+    # quotes, including an unmatched final one. Doubled quotes start another span.
+    for span in re.finditer(r'"[^"]*"?', text):
+        pos = span.start()
+        if pos and text[pos - 1] not in (delimiter, '"', "\r", "\n"):
+            raise ValueError
     reader = csv.reader(StringIO(text, newline=""), delimiter=delimiter, strict=True)
     number = 1
     try:
@@ -64,6 +63,7 @@ class _SheetXML(ET.TreeBuilder):
         super().__init__()
         self.nodes = 0
         self.depth = 0
+        self.names = {}
 
     def doctype(self, name, pubid, system):
         raise ValueError
@@ -76,7 +76,16 @@ class _SheetXML(ET.TreeBuilder):
 
     def end(self, tag):
         self.depth -= 1
-        return super().end(tag)
+        element = super().end(tag)
+        # Match local element names once instead of running namespace-wildcard
+        # paths for every cell. Relationship attributes keep their namespaces.
+        name = self.names.get(tag)
+        if name is None:
+            name = tag.rpartition("}")[2]
+            if len(self.names) < 64:
+                self.names[tag] = name
+        element.tag = name
+        return element
 
 
 def _xml(archive: ZipFile, path: str, root: str) -> ET.Element:
@@ -93,6 +102,7 @@ def _xml(archive: ZipFile, path: str, root: str) -> ET.Element:
     else:
         encoding = "utf-8"
     text = raw.decode(encoding).removeprefix("\ufeff")
+    del raw
     declaration = re.match(r"""<\?xml\s[^?]*\bencoding\s*=\s*['"]([^'"]+)['"]""", text)
     if declaration and declaration[1].lower() not in {
         encoding,
@@ -102,14 +112,14 @@ def _xml(archive: ZipFile, path: str, root: str) -> ET.Element:
     if "\x00" in text:
         raise ValueError
     element = ET.fromstring(text, parser=ET.XMLParser(target=_SheetXML()))
-    if element.tag.rsplit("}", 1)[-1] != root:
+    if element.tag != root:
         raise ValueError
     return element
 
 
 def _workbook(archive: ZipFile) -> tuple[str, str]:
     workbook = _xml(archive, "xl/workbook.xml", "workbook")
-    first = workbook.find("{*}sheets/{*}sheet")
+    first = workbook.find("sheets/sheet")
     if first is None:
         raise ValueError
     sheet_id = next(
@@ -119,7 +129,7 @@ def _workbook(archive: ZipFile) -> tuple[str, str]:
         raise ValueError
     links = _xml(archive, "xl/_rels/workbook.xml.rels", "Relationships")
     sheet = strings = None
-    for link in links.findall("{*}Relationship"):
+    for link in links.findall("Relationship"):
         kind = link.get("Type")
         selected = link.get("Id") == sheet_id
         if not selected and kind not in {f"{ns}/sharedStrings" for ns in _OFFICE}:
@@ -149,18 +159,18 @@ def _workbook(archive: ZipFile) -> tuple[str, str]:
 
 def _string(item: ET.Element) -> str:
     # Preserve whitespace and rich-text runs. Phonetic annotations are not cell text.
-    plain = item.find("{*}t")
+    plain = item.find("t")
     if plain is not None:
         return plain.text or ""
-    return "".join(node.text or "" for node in item.iterfind("{*}r/{*}t"))
+    return "".join(node.text or "" for node in item.iterfind("r/t"))
 
 
 def _value(cell: ET.Element, strings: list[str]) -> str:
     kind = cell.get("t", "n")
     if kind == "inlineStr":
-        inline = cell.find("{*}is")
+        inline = cell.find("is")
         return _string(inline) if inline is not None else ""
-    value = cell.findtext("{*}v", "")
+    value = cell.findtext("v", "")
     if kind == "s":
         if not value.isdecimal():
             raise ValueError
@@ -193,35 +203,39 @@ def _xlsx_rows(data: bytes) -> Rows:
         sheet, shared = _workbook(archive)
         strings = []
         if shared in archive.namelist():
-            strings = [_string(item) for item in _xml(archive, shared, "sst").iterfind("{*}si")]
+            strings = [_string(item) for item in _xml(archive, shared, "sst").iterfind("si")]
         worksheet = _xml(archive, sheet, "worksheet")
-        if worksheet.find(".//{*}f") is not None:
+        if next(worksheet.iter("f"), None) is not None:
             raise ValueError
-        table = worksheet.find("{*}sheetData")
+        table = worksheet.find("sheetData")
         if table is None:
             raise ValueError
         previous = 0
-        for row in table.iterfind("{*}row"):
+        for row in table.iterfind("row"):
             number = int(row.get("r", previous + 1))
             cells = []
-            for cell in row.iterfind("{*}c"):
-                column = len(cells) + 1
-                if "r" in cell.attrib:
-                    address = _CELL.fullmatch(cell.attrib["r"])
+            for cell in row:
+                if cell.tag != "c":
+                    continue
+                coordinate = cell.get("r")
+                if coordinate is not None:
+                    address = _CELL.fullmatch(coordinate)
                     if not address:
                         raise ValueError
-                    if not cells and "r" not in row.attrib:
-                        number = int(address[2])
-                    if number != int(address[2]):
+                    cell_row = int(address[2])
+                    if not cells and row.get("r") is None:
+                        number = cell_row
+                    if number != cell_row:
                         raise ValueError
                     column = 0
                     for letter in address[1]:
                         column = 26 * column + ord(letter) - ord("A") + 1
                         _limit(column > _MAX_COLUMNS)
-                if column <= len(cells):
-                    raise ValueError
-                _limit(column > _MAX_COLUMNS)
-                cells.extend([""] * (column - len(cells) - 1))
+                    if column <= len(cells):
+                        raise ValueError
+                    if column > len(cells) + 1:
+                        cells.extend([""] * (column - len(cells) - 1))
+                _limit(len(cells) >= _MAX_COLUMNS)
                 cells.append(_value(cell, strings))
             if not previous < number <= 1_048_576:
                 raise ValueError
@@ -248,7 +262,7 @@ def read_sheet(filename: str, data: bytes) -> tuple[list[str], list[tuple[int, l
             for cell in cells:
                 # csv.field_size_limit counts characters. Apply the UTF-8 byte
                 # budget independently, without changing the host's CSV settings.
-                cell_size = len(cell.encode("utf-8"))
+                cell_size = len(cell) if cell.isascii() else len(cell.encode("utf-8"))
                 size += cell_size
                 _limit(size > _MAX_TEXT or (not xlsx and cell_size > _MAX_CSV_CELL))
             if not header:

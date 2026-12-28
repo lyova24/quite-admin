@@ -157,15 +157,40 @@ with browser binaries and system libraries included. The container home director
 owned by the process user so Firefox can start. WebKit runs natively on macOS.
 All browser jobs retain failure screenshots and traces.
 
-Python matrix jobs test the source checkout without building distributions. A dedicated
-full-CI job builds one universal wheel/sdist pair, runs strict Twine checks and installs
-both into clean environments to verify packaged resources and FastAPI/Litestar mounting.
-It uploads the verified pair as `quite-admin-distributions`. After a validated GitHub
-release, `pypi.yml` downloads those exact files from CI and passes them to its isolated
-upload job without rebuilding them. For local packaging checks, run `uv build`, then
-`uvx --from 'twine>=6,<7' twine check --strict dist/*` and
-`uv run python scripts/check_distributions.py`. Package metadata must remain 2.4.
-GitHub release downloads remain source-code archives; see [publishing](releases.md).
+Python matrix jobs test the source checkout without building distributions. Full CI
+checks the universal wheel and sdist in clean environments, including packaged resources
+and FastAPI/Litestar mounting. It also builds and tests platform wheels with the C
+extension. CI saves all verified files in `quite-admin-distributions`. After a
+validated GitHub release, `pypi.yml` passes those files to its isolated upload job
+without rebuilding them. See [publishing](releases.md) for target platforms.
+
+Run these checks locally to build the universal Python wheel and sdist and verify
+their metadata (version 2.4), contents and installation.
+
+```bash
+uv build
+uvx --from 'twine>=6,<7' twine check --strict dist/*
+uv run python scripts/check_distributions.py
+```
+
+### Build the XLSX extension
+
+The Python encoder and the private C module `quite_admin._speedups` write worksheet
+XML in batches of up to 64 rows and 131,072 characters of cell text before escaping.
+A longer row forms its own batch. Python handles field formatting, permissions,
+limits and ZIP compression in both builds.
+
+To build a local wheel with the C module, use a GIL-enabled CPython 3.11–3.15 with
+development headers and a C compiler. Run this command in a POSIX shell from the
+repository root.
+
+```bash
+HATCH_BUILD_HOOK_ENABLE_CUSTOM=1 uv build --wheel
+```
+
+The resulting wheel in `dist/` has a `cp311-abi3` tag and a platform tag. The build
+hook is off by default. See [XLSX acceleration](exports.md#xlsx-acceleration)
+for how pip selects a build.
 
 ## Current limitations
 

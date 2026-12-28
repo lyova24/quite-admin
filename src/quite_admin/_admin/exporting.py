@@ -47,14 +47,10 @@ class ExportViews:
             raise HTTPException(400, "Select between 1 and 100 unique export columns.")
         if any(name not in available for name in selected):
             raise HTTPException(400, "Invalid export column.")
-        columns = [available[name] for name in selected]
-        editors = {
-            item["editor"]["relation"].name: item["editor"]
-            for item in columns
-            if item["editor"] is not None
-        }
+        columns = [(available[name]["field"], available[name]["editor"]) for name in selected]
+        editors = {editor["relation"].name: editor for _, editor in columns if editor is not None}
         cap = exports.MAX_JOIN_ROWS if editors else exports.MAX_ROWS
-        source_columns = {item["field"].name for item in columns if item["editor"] is None}
+        source_columns = {field.name for field, editor in columns if editor is None}
         if editors:
             source_columns.update(item.name for item in resource.schema.primary_keys)
         # Databases disagree on the placement of NULLs in offset queries. For
@@ -102,10 +98,9 @@ class ExportViews:
                     limit=exports.MAX_LINKS - links + 1,
                     columns=tuple(
                         dict.fromkeys(
-                            item["field"].name
-                            for item in columns
-                            if item["editor"] is not None
-                            and item["editor"]["relation"].name == name
+                            field.name
+                            for field, editor in columns
+                            if editor is not None and editor["relation"].name == name
                         )
                     ),
                 )
@@ -119,13 +114,11 @@ class ExportViews:
                 links += count
                 batches[name] = batch.records
         for record in result.records:
-            related = {
-                name: batches[name].get(resource.schema.record_key(record), []) for name in editors
-            }
+            if editors:
+                key = resource.schema.record_key(record)
+                related = {name: batches[name].get(key, []) for name in editors}
             row = []
-            for column in columns:
-                field = column["field"]
-                editor = column["editor"]
+            for field, editor in columns:
                 if editor is None:
                     value = record.get(field.name)
                     cell = None if value is None else field.format(value)
@@ -139,9 +132,12 @@ class ExportViews:
                         cell = "\n".join(value or "" for value in formatted)
                     else:
                         cell = formatted[0] if formatted else None
-                size += len((cell or "").encode("utf-8"))
-                if size > exports.MAX_BYTES:
-                    raise HTTPException(413, "Export is too large. Narrow the filters.")
+                if cell:
+                    size += len(cell) if cell.isascii() else len(cell.encode("utf-8"))
+                    if size > exports.MAX_BYTES:
+                        raise HTTPException(413, "Export is too large. Narrow the filters.")
                 row.append(cell)
             rows.append(row)
-        return await to_thread.run_sync(exports.download, resource.slug, format, selected, rows)
+        return await to_thread.run_sync(
+            exports._download, resource.slug, format, selected, rows, size
+        )

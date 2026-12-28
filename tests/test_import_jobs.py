@@ -3,6 +3,7 @@
 import asyncio
 import csv
 import io
+import sqlite3
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -40,6 +41,34 @@ async def update_count(client, backend):
     page = await uploads.preview(client, content, overwrite="true")
     assert "Ready: 1" in page.text
     return page, {"id": row["id"]}
+
+
+async def test_import_reuses_one_sqlite_connection_only_during_worker(
+    import_client, web_admin, queue, monkeypatch
+):
+    from quite_admin._admin.worker import _BATCH
+
+    web_admin.configure("items", options=replace(uploads.OPTIONS, import_fields=("name",)))
+    count = _BATCH + 1
+    content = "items.id,items.name\n" + "".join(f",new-{i}\n" for i in range(count))
+    page = await uploads.preview(import_client, content, create="true")
+    url = await approve(import_client, page, queue)
+    connect = sqlite3.connect
+    connections = []
+
+    def track(database, *args, **kwargs):
+        connection = connect(database, *args, **kwargs)
+        if str(database) == str(web_admin.storage.path):
+            connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(sqlite3, "connect", track)
+    await web_admin.run_bulk_job(queue.pop())
+    assert len(connections) == 1
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        connections[0].execute("SELECT 1")
+    assert (await jobs.progress(import_client, url))["succeeded"] == count
+    assert len(connections) > 1
 
 
 @pytest.mark.parametrize(("bulk_all", "window"), [(False, True), (False, False), (True, False)])

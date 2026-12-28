@@ -9,8 +9,8 @@
 Установите legacy-extra в отдельном виртуальном окружении:
 
 ```bash
-pip install 'quite-admin[gino-legacy,fastapi]>=0.10.0,<0.11'
-# Или: pip install 'quite-admin[gino-legacy,litestar]>=0.10.0,<0.11'
+pip install 'quite-admin[gino-legacy,fastapi]>=0.10.0,<0.12'
+# Или: pip install 'quite-admin[gino-legacy,litestar]>=0.10.0,<0.12'
 ```
 
 GINO 1.x требует SQLAlchemy 1.3, а адаптеры SQL reflection и SQLAlchemy — SQLAlchemy 2.x.

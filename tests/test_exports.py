@@ -1,5 +1,6 @@
 import csv
 import io
+from decimal import Decimal
 from xml.etree.ElementTree import fromstring
 from zipfile import ZipFile
 
@@ -7,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from litestar import Litestar
+from starlette.exceptions import HTTPException
 
 from quite_admin import Admin, ModelOptions, exports
 from quite_admin.relations import RelationAdapter
@@ -117,33 +119,124 @@ async def test_export_related_columns_and_target_permissions(related_backend, au
 
 
 def test_export_size_limits_and_csv_formula_escaping(monkeypatch):
-    values = ["=1", " +1", "@cmd", "\tdata", "\n=1", "text,with\nnewline"]
+    values = ["=1", " +1", "@cmd", "\tdata", "\n=1", "\rdata", "\xa0\t-2", "text,with\nnewline"]
     response = exports.download("items", "csv", ["name"], [[value] for value in values])
-    rows = list(csv.reader(io.StringIO(response.body.decode("utf-8-sig"))))
+    rows = list(csv.reader(io.StringIO(response.body.decode("utf-8-sig"), newline="")))
     assert [row[0] for row in rows[1:]] == ["'" + value for value in values[:-1]] + values[-1:]
-    from starlette.exceptions import HTTPException
 
+    # Together the header and the value take eight bytes before CSV formatting.
+    monkeypatch.setattr(exports, "MAX_BYTES", 7)
+    monkeypatch.setattr(exports, "_csv", lambda _: pytest.fail("Oversize input reached the writer"))
     with pytest.raises(HTTPException) as exc:
-        exports.download("items", "xlsx", ["name"], [["🙂" * 16384]])
-    assert exc.value.status_code == 413
-    monkeypatch.setattr(exports, "MAX_BYTES", 1)
-    with pytest.raises(HTTPException) as exc:
-        exports.download("items", "csv", ["name"], [["too long"]])
+        exports.download("items", "csv", ["name"], [["🙂"]])
     assert exc.value.status_code == 413
 
 
 @pytest.mark.parametrize("framework", ["fastapi", "litestar"])
-async def test_xlsx_preserves_multiple_rows_and_checks_finished_archive(
+async def test_csv_preserves_exact_bytes_and_checks_encoded_size(
     web_admin, web_backend, framework, monkeypatch
 ):
     adapter, model = web_backend
-    await adapter.create(model, {"name": "  A & <B>  ", "note": "Пример\n🙂\x01"})
-    await adapter.create(model, {"name": "=1+2", "note": None})
+    await adapter.create(model, {"name": "\u2003=1", "note": '"тест",\r\n🙂'})
+    await adapter.create(model, {"name": " \tlabel", "note": None})
+    expected = 'name,note\r\n\'\u2003=1,"""тест"",\r\n🙂"\r\n \tlabel,\r\n'.encode("utf-8-sig")
     app = FastAPI() if framework == "fastapi" else Litestar()
     getattr(web_admin, "mount_" + framework)(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         await login(client)
-        url = "/admin/models/items/?columns=name&columns=note&export=xlsx"
+        url = "/admin/models/items/?columns=name&columns=note&export=csv&sort=id"
+        monkeypatch.setattr(exports, "MAX_BYTES", len(expected))
+        response = await client.get(url)
+        assert response.status_code == 200
+        assert response.content == expected
+
+        # The BOM, quoting, formula guards and delimiters count towards the output limit.
+        monkeypatch.setattr(exports, "MAX_BYTES", len(expected) - 1)
+        rejected = await client.get(url)
+        assert rejected.status_code == 413
+        assert "content-disposition" not in rejected.headers
+
+        # The input budget includes the names of the selected columns.
+        payload_bytes = len('\u2003=1"тест",\r\n🙂 \tlabel'.encode())
+        monkeypatch.setattr(exports, "MAX_BYTES", payload_bytes + len("namenote") - 1)
+        monkeypatch.setattr(exports, "_csv", lambda _: pytest.fail("Oversize input reached writer"))
+        assert (await client.get(url)).status_code == 413
+
+
+def test_xlsx_wide_row_preserves_text_and_utf16_limit():
+    class Label(str):
+        pass
+
+    # One row exceeds the batch budget by itself. XML escaping expands it further.
+    amount = str(Decimal("12345678901234567890.0001200"))
+    limit = "🙂" * 16383 + "x"
+    wide = ["&" * 32767] * 5
+    values = [
+        Label("  left\0right\ufffe\ufffd\uffff  "),
+        "\x01\x0b\x1f",
+        "",
+        None,
+        "9007199254740993",
+        amount,
+        limit,
+        *wide,
+    ]
+    headers = [f"field_{index}" for index in range(len(values))]
+    tail = ["last"] * len(values)
+    response = exports.download("items", "xlsx", headers, [values, tail])
+    with ZipFile(io.BytesIO(response.body)) as archive:
+        sheet = fromstring(archive.read("xl/worksheets/sheet1.xml"))
+    expected = ["  leftright\ufffd  ", None, None, None, "9007199254740993", amount, limit, *wide]
+    rows = sheet.findall("{*}sheetData/{*}row")
+    for row, expected_row in zip(rows, (headers, expected, tail), strict=True):
+        for cell, value in zip(row.findall("{*}c"), expected_row, strict=True):
+            assert cell.get("t") == "inlineStr"
+            text = cell.find("{*}is/{*}t")
+            assert text is not None
+            assert text.get("{http://www.w3.org/XML/1998/namespace}space") == "preserve"
+            assert text.text == value
+    for oversized in ("🙂" * 16384, "x" * 32768):
+        with pytest.raises(HTTPException) as exc:
+            exports.download("items", "xlsx", ["name"], [[oversized]])
+        assert exc.value.status_code == 413
+
+
+def test_xlsx_batches_bound_text_and_match_python(monkeypatch):
+    rows = [["<>&\0after", None, "🙂"] for _ in range(65)]
+    wide = ("&" * 32767,) * 5
+    data = [*rows, wide, ["\x01", "  =1+1  ", "\ufffe\uffff"], ["last"]]
+    batches = list(exports._batches(data))
+    assert [len(batch) for batch in batches] == [64, 1, 1, 2]
+    for batch in batches:
+        assert exports._encode_xlsx_rows(batch) == exports._encode_xlsx_rows_python(batch)
+
+    # A broken encoder must not silently retry or serve a partial workbook.
+    def broken(batch):
+        raise RuntimeError("Encoder failed")
+
+    monkeypatch.setattr(exports, "_encode_xlsx_rows", broken)
+    with pytest.raises(RuntimeError, match="Encoder failed"):
+        exports.download("items", "xlsx", ["name"], [["text"]])
+    assert exports.download("items", "csv", ["name"], [["text"]]).status_code == 200
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_xlsx_preserves_rows_across_batches_and_checks_finished_archive(
+    web_admin, web_backend, framework, monkeypatch
+):
+    adapter, model = web_backend
+    # The header and 62 records put the next two rows on either side of a 64-row boundary.
+    prefix = [[str(i), None] for i in range(62)]
+    for name, note in prefix:
+        await adapter.create(model, {"name": name, "note": note})
+    await adapter.create(model, {"name": "  A & <B>  ", "note": "Пример\n🙂\x01"})
+    await adapter.create(model, {"name": "=1+2", "note": None})
+    await adapter.create(model, {"name": "last", "note": "end"})
+    app = FastAPI() if framework == "fastapi" else Litestar()
+    getattr(web_admin, "mount_" + framework)(app)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        await login(client)
+        url = "/admin/models/items/?columns=name&columns=note&export=xlsx&sort=id"
         response = await client.get(url)
         assert response.status_code == 200
         with ZipFile(io.BytesIO(response.content)) as archive:
@@ -153,7 +246,13 @@ async def test_xlsx_preserves_multiple_rows_and_checks_finished_archive(
         assert [
             [cell.text for cell in row.findall("s:c/s:is/s:t", ns)]
             for row in sheet.findall("s:sheetData/s:row", ns)
-        ] == [["name", "note"], ["  A & <B>  ", "Пример\n🙂"], ["=1+2", None]]
+        ] == [
+            ["name", "note"],
+            *prefix,
+            ["  A & <B>  ", "Пример\n🙂"],
+            ["=1+2", None],
+            ["last", "end"],
+        ]
         # All values fit into this budget, but the complete ZIP exceeds it.
         monkeypatch.setattr(exports, "MAX_BYTES", 512)
         rejected = await client.get(url)

@@ -3,7 +3,7 @@
 import hmac
 from collections import Counter
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cached_property, partial
 
 from anyio import to_thread
 from itsdangerous import BadData
@@ -14,6 +14,7 @@ from starlette.exceptions import HTTPException
 from .. import exports
 from .._validation import validate_payload
 from ..concurrency import CheckedAdapter, StaleRecord, WriteGuard
+from ..config import ModelOptions
 from ..errors import AdminError, Conflict, NotFound, ValidationError
 from ..storage import StorageConflict, StorageError
 from .foreign_keys import lookup_reader, lookup_rows
@@ -87,6 +88,20 @@ class _Layout:
     relations: list
     can_create: bool
     can_create_related: bool
+    _writable: dict = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    @cached_property
+    def managed_fields(self):
+        return frozenset(link.source for link in self.relations)
+
+    def writable_fields(self, resource, creating):
+        # A layout lives for one preview or worker batch. Only share built-in
+        # field definitions, never custom policy decisions or parsed values.
+        if type(resource.options) is not ModelOptions:
+            return resource.options.writable_fields(resource.schema, creating)
+        if creating not in self._writable:
+            self._writable[creating] = resource.options.writable_fields(resource.schema, creating)
+        return self._writable[creating]
 
     def check(self, header, flags):
         if ("create" in flags and not self.can_create) or (
@@ -130,12 +145,14 @@ def _parse_values(resource, layout, values, creating, flags):
         value = values.get(f"{resource.slug}.{name}")
         if value is not None and (value or (not creating and "clear_empty" in flags)):
             data[name] = value
-    changes = options.parse_values(
-        resource.schema,
-        data,
-        creating,
-        managed_fields=frozenset(link.source for link in layout.relations),
-    )
+    if type(options) is ModelOptions:
+        changes = options._parse_writable_values(
+            layout.writable_fields(resource, creating), data, creating, layout.managed_fields
+        )
+    else:
+        changes = options.parse_values(
+            resource.schema, data, creating, managed_fields=layout.managed_fields
+        )
     schema = options.create_schema if creating else options.update_schema
     changes, payload = validate_payload(schema, changes)
     if changes.keys() != data.keys():
@@ -443,7 +460,7 @@ class ImportViews(ImportRelationViews):
                 changes, _, related, digest = await self._import_changes(
                     request, resource, layout, values, token, revision, flags
                 )
-                writable = resource.options.writable_fields(resource.schema, creating)
+                writable = layout.writable_fields(resource, creating)
                 for name, value in changes.items():
                     if creating or record[name] != value:
                         item = writable[name]

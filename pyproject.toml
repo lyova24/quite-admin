@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quite-admin"
-version = "0.10.3"
+version = "0.11.0"
 description = "An admin panel for existing FastAPI and Litestar models."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -79,10 +79,17 @@ database-check = [
 packages = ["src/quite_admin"]
 core-metadata-version = "2.4"
 
+# Only the native wheel builders enable this hook. The default wheel and
+# installations from the sdist have no compiler or setuptools requirement.
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "scripts/build_speedups.py"
+enable-by-default = false
+dependencies = ["setuptools>=77"]
+
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
 only-include = [
-  "src/quite_admin", "api", "tests", "examples", "scripts",
+  "src/quite_admin", "native/xlsx.c", "api", "tests", "examples", "scripts",
   "docs", "demo", ".github/workflows", ".gitignore",
   "pyproject.toml", "uv.lock", "package.json", "package-lock.json", "playwright.config.mjs",
   "README.md", "LICENSE", "CHANGELOG.md", "SECURITY.md",

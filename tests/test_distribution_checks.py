@@ -1,10 +1,11 @@
 import subprocess
 import tarfile
 from io import BytesIO
+from zipfile import ZipFile
 
 import pytest
 
-from scripts.check_distributions import check_sdist_files
+from scripts.check_distributions import check_native_wheels, check_sdist_files
 
 
 def sdist(*names):
@@ -36,3 +37,36 @@ def test_sdist_permits_only_tracked_files_and_generated_metadata(tmp_path, separ
 def test_sdist_check_allows_extracted_source_archives_without_git(tmp_path):
     with sdist("README.md") as archive:
         check_sdist_files(tmp_path, archive, "1.2.3")
+
+
+def test_release_requires_all_platforms_with_matching_abi_and_binary(tmp_path):
+    def write_wheel(platform, *, include_extension=True):
+        filename = tmp_path / f"quite_admin-1.2.3-cp311-abi3-{platform}.whl"
+        with ZipFile(filename, "w") as archive:
+            archive.writestr(
+                "quite_admin-1.2.3.dist-info/METADATA",
+                "Name: quite-admin\nVersion: 1.2.3\nMetadata-Version: 2.4\n",
+            )
+            tags = "".join(f"Tag: cp311-abi3-{tag}\n" for tag in platform.split("."))
+            archive.writestr("quite_admin-1.2.3.dist-info/WHEEL", "Root-Is-Purelib: false\n" + tags)
+            if include_extension:
+                suffix = ".pyd" if platform == "win_amd64" else ".abi3.so"
+                archive.writestr("quite_admin/_speedups" + suffix, b"extension")
+
+    for platform in (
+        "manylinux_2_17_x86_64.manylinux2014_x86_64",
+        "manylinux_2_28_aarch64",
+        "macosx_11_0_arm64",
+        "macosx_10_13_x86_64",
+    ):
+        write_wheel(platform)
+    with pytest.raises(SystemExit, match="Missing native wheels.*win_amd64"):
+        check_native_wheels(tmp_path, "1.2.3")
+    write_wheel("win_amd64", include_extension=False)
+    with pytest.raises(SystemExit, match="Invalid native wheel"):
+        check_native_wheels(tmp_path, "1.2.3")
+    write_wheel("win_amd64")
+    check_native_wheels(tmp_path, "1.2.3")
+    write_wheel("macosx_12_0_arm64")
+    with pytest.raises(SystemExit, match="duplicate wheel target"):
+        check_native_wheels(tmp_path, "1.2.3")

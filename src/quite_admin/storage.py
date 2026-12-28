@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import os
 import sqlite3
 import threading
 from collections.abc import Callable
+from contextlib import asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -16,7 +19,7 @@ from typing import Any, Protocol
 from urllib.parse import unquote
 from uuid import uuid4
 
-from anyio import to_thread
+from anyio import CancelScope, to_thread
 
 from .activity import MAX_DETAILS_BYTES, ActivityDetails, decode_details, encode_details
 
@@ -607,8 +610,37 @@ class _Result:
     rowcount: int
 
 
+@dataclass
+class _JobConnection:
+    connection: sqlite3.Connection | None = None
+    closed: bool = False
+
+
+@asynccontextmanager
+async def _job_session(store: AdminStore):
+    if not isinstance(store, SQLiteStore):
+        yield
+        return
+    # Closing the last connection after each write can checkpoint the WAL.
+    # Share a connection only within this worker, across separate transactions.
+    session = _JobConnection()
+    token = store._job.set(session)
+    try:
+        yield
+    finally:
+        store._job.reset(token)
+        # Shield cleanup from both AnyIO scope cancellation and Task.cancel().
+        with CancelScope(shield=True):
+            close = asyncio.create_task(to_thread.run_sync(store._close_job, session))
+            try:
+                await asyncio.shield(close)
+            except asyncio.CancelledError:
+                await close
+                raise
+
+
 class SQLiteStore(_RelationalStore):
-    """File-backed, zero-dependency store. Connections live for one operation."""
+    """File-backed store. A worker can reuse a connection across separate transactions."""
 
     def __init__(self, path: str | Path = ".quite-admin/state.sqlite3", *, namespace="default"):
         super().__init__(namespace=namespace)
@@ -617,6 +649,19 @@ class SQLiteStore(_RelationalStore):
         self.path = Path(path).expanduser().resolve()
         self._dialect = "sqlite"
         self._lock = threading.Lock()
+        self._job: ContextVar[_JobConnection | None] = ContextVar("sqlite_job", default=None)
+
+    def _close_job(self, session):
+        with self._lock:
+            # A task started by a hook may have inherited the worker's context.
+            session.closed = True
+            if session.connection is not None:
+                try:
+                    session.connection.close()
+                except sqlite3.Error as exc:
+                    raise StorageError() from exc
+                finally:
+                    session.connection = None
 
     async def _run(self, operation, *, write=False):
         return await to_thread.run_sync(self._sync, operation, write)
@@ -647,19 +692,39 @@ class SQLiteStore(_RelationalStore):
                     raise
                 sleep(0.02)
 
+    @contextmanager
+    def _connection(self):
+        session = self._job.get()
+        if session is not None and session.closed:
+            session = None
+        if session is not None and session.connection is not None:
+            yield session.connection
+            return
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        # O_EXCL creates private files without chmod-ing user-owned files.
+        try:
+            fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            os.close(fd)
+        # AnyIO may pick a different thread for the next operation. The store
+        # lock serializes all access, including closing the worker connection.
+        connection = sqlite3.connect(
+            self.path, timeout=15, isolation_level=None, check_same_thread=session is None
+        )
+        connection.row_factory = sqlite3.Row
+        if session is not None:
+            session.connection = connection
+        try:
+            yield connection
+        finally:
+            if session is None:
+                connection.close()
+
     def _sync(self, operation, write):
         try:
-            with self._lock:
-                self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-                # O_EXCL creates private files without chmod-ing user-owned files.
-                try:
-                    fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                except FileExistsError:
-                    pass
-                else:
-                    os.close(fd)
-                connection = sqlite3.connect(self.path, timeout=15, isolation_level=None)
-                connection.row_factory = sqlite3.Row
+            with self._lock, self._connection() as connection:
 
                 def execute(statement, params):
                     cursor = connection.execute(statement, params)
@@ -682,8 +747,10 @@ class SQLiteStore(_RelationalStore):
                     connection.commit()
                     self._ready = True
                     return result
-                finally:
-                    connection.close()
+                except BaseException:
+                    # A failed CAS must leave no transaction open for the next operation.
+                    connection.rollback()
+                    raise
         except sqlite3.IntegrityError as exc:
             raise StorageConflict() from exc
         except (sqlite3.Error, OSError) as exc:

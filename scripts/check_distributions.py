@@ -1,6 +1,8 @@
-"""Install both artifacts into isolated environments and exercise packaged assets and HTTP."""
+"""Validate release files and smoke-test both compiler-free installation paths."""
 
+import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,11 +27,12 @@ from httpx import ASGITransport, AsyncClient
 from litestar import Litestar
 from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine
 
-from quite_admin import Admin, PasswordAuth
+from quite_admin import Admin, PasswordAuth, exports
 from quite_admin.adapters.sql import SQLAdapter
 
 assert quite_admin.__version__ == sys.argv[1] == metadata.version("quite-admin")
 assert Path(quite_admin.__file__).is_relative_to(Path(sys.prefix))
+assert exports._encode_xlsx_rows is exports._encode_xlsx_rows_python
 root = resources.files("quite_admin")
 for name in ("py.typed", "templates/quite_admin/list.html", "templates/quite_admin/_icons.html",
              "static/admin.css", "static/logo.svg", "static/filters.js",
@@ -64,6 +67,10 @@ async def check():
                 "/admin/models/items/", params={"export":"csv", "columns":"name"}
             )
             assert result.status_code == 200 and "Packaged record" in result.text
+            result = await client.get(
+                "/admin/models/items/", params={"export":"xlsx", "columns":"name"}
+            )
+            assert result.status_code == 200 and result.content.startswith(b"PK")
 
 asyncio.run(check())
 engine.dispose()
@@ -85,7 +92,51 @@ def check_sdist_files(root: Path, archive: tarfile.TarFile, version: str) -> Non
             raise SystemExit(f"Untracked or unsupported file in sdist: {member.name!r}")
 
 
+def check_native_wheels(directory: Path, version: str) -> None:
+    """Each wheel was exercised on its own runner. Check the combined release set."""
+    expected = {
+        "manylinux_x86_64",
+        "manylinux_aarch64",
+        "macosx_arm64",
+        "macosx_x86_64",
+        "win_amd64",
+    }
+    prefix = f"quite_admin-{version}-cp311-abi3-"
+    for path in directory.glob("*.whl"):
+        if path.name == f"quite_admin-{version}-py3-none-any.whl":
+            continue
+        if not path.name.startswith(prefix):
+            raise SystemExit(f"Unexpected wheel: {path.name}")
+        # auditwheel can attach several compatible manylinux tags to the same file.
+        platforms = path.stem.removeprefix(prefix).split(".")
+        targets = {re.sub(r"^(manylinux|macosx)[0-9_]+_", r"\1_", tag) for tag in platforms}
+        if len(targets) != 1 or not targets <= expected:
+            raise SystemExit(f"Unexpected or duplicate wheel target: {path.name}")
+        expected -= targets
+        with ZipFile(path) as archive:
+            info = f"quite_admin-{version}.dist-info"
+            metadata = BytesParser().parsebytes(archive.read(f"{info}/METADATA"))
+            wheel = BytesParser().parsebytes(archive.read(f"{info}/WHEEL"))
+            if (
+                metadata["Name"] != "quite-admin"
+                or metadata["Version"] != version
+                or metadata["Metadata-Version"] != "2.4"
+                or wheel["Root-Is-Purelib"] != "false"
+                or set(wheel.get_all("Tag", [])) != {f"cp311-abi3-{tag}" for tag in platforms}
+                or not any(
+                    name in {"quite_admin/_speedups.abi3.so", "quite_admin/_speedups.pyd"}
+                    for name in archive.namelist()
+                )
+            ):
+                raise SystemExit(f"Invalid native wheel: {path.name}")
+    if expected:
+        raise SystemExit(f"Missing native wheels: {sorted(expected)}")
+
+
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--require-native", action="store_true")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
     artifacts = [
@@ -94,6 +145,8 @@ def main():
     ]
     if any(not path.is_file() for path in artifacts):
         raise SystemExit("Build the current wheel and sdist before running the installation check.")
+    if args.require_native:
+        check_native_wheels(root / "dist", version)
     uv = shutil.which("uv")
     if uv is None:
         raise SystemExit("uv must be installed to create clean artifact environments.")

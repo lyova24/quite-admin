@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException
 from starlette.requests import Request
 
 from ..errors import AdminError
-from ..storage import Document, StorageConflict, StorageError
+from ..storage import Document, StorageConflict, StorageError, _job_session
 
 _BATCH = 50
 _ACTIVE = {"preparing", "running"}
@@ -162,6 +162,10 @@ class JobWorker:
 
     async def run_bulk_job(self, job_id: str) -> None:
         """Consume a queued job ID with this Admin's configured storage and adapters."""
+        async with _job_session(self.storage):
+            await self._run_bulk_job(job_id)
+
+    async def _run_bulk_job(self, job_id: str) -> None:
         job = heartbeat = None
         worker = uuid4().hex
         try:

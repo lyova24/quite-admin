@@ -159,6 +159,8 @@ class Field:
             return ""
         if self.formatter is not None:
             return self.formatter(value)
+        if type(value) is str and self.kind != "json":
+            return value
         if isinstance(value, Enum):
             return str(value.value)
         if self.kind == "json":

@@ -492,6 +492,77 @@ async def test_import_batches_native_previews_and_preserves_custom_reads(
     assert calls == [25, 1]
 
 
+async def test_import_prepares_create_fields_once_per_preview_and_worker_batch(
+    import_client, web_admin, web_backend, monkeypatch
+):
+    from quite_admin._admin.worker import _BATCH
+
+    prepared = parsed = 0
+    original = ModelOptions.writable_fields
+
+    def count_fields(self, schema, creating):
+        nonlocal prepared
+        if creating:
+            prepared += 1
+        return original(self, schema, creating)
+
+    def parse(value):
+        nonlocal parsed
+        parsed += 1
+        return value
+
+    monkeypatch.setattr(ModelOptions, "writable_fields", count_fields)
+    adapter, model = web_backend
+    key = (await adapter.create(model, {"name": "existing"}))["id"]
+    options = replace(
+        OPTIONS,
+        import_fields=("name", "count"),
+        create_fields=("name",),
+        fields={"name": FieldOptions(parser=parse)},
+    )
+    web_admin.configure("items", options=options)
+    count = _BATCH + 1
+    # count is only writable on edits. Never reuse that mapping for creation.
+    sheet = f"items.id,items.name,items.count\n{key},,7\n"
+    sheet += "".join(f",new-{i},\n" for i in range(count))
+    for attempt in (1, 2):
+        page = await preview(import_client, sheet, create="true", overwrite="true")
+        assert f"Ready: {count + 1}" in page.text
+        assert (prepared, parsed) == (attempt, attempt * count)
+    result = await apply_import(import_client, page)
+    assert f"Succeeded: {count + 1}" in result.text
+    assert (await adapter.get(model, {"id": key}))["count"] == 7
+    assert (prepared, parsed) == (4, 3 * count)
+
+
+async def test_import_preserves_custom_parsing_and_rechecks_writable_fields(
+    import_client, web_admin, web_backend
+):
+    adapter, model = web_backend
+    denied = False
+
+    class RestrictedOptions(ModelOptions):
+        def parse_values(self, schema, data, creating, **kwargs):
+            if data.get("name") == "forbidden":
+                raise ValidationError({"name": "Invalid value"})
+            return super().parse_values(schema, data, creating, **kwargs)
+
+        def writable_fields(self, schema, creating):
+            fields = super().writable_fields(schema, creating)
+            if creating and denied:
+                fields.pop("name")
+            return fields
+
+    web_admin.configure("items", options=RestrictedOptions(import_fields=("name",)))
+    sheet = "items.id,items.name\n,accepted\n,forbidden"
+    page = await preview(import_client, sheet, create="true")
+    assert "Ready: 1" in page.text and "Failed: 1" in page.text
+    denied = True
+    result = await apply_import(import_client, page)
+    assert "Failed: 1" in result.text and "Succeeded: 0" in result.text
+    assert (await adapter.list(model, Query())).total == 0
+
+
 async def test_import_revalidates_normalized_edits_and_supplies_the_guard(
     import_client, web_backend, web_admin
 ):

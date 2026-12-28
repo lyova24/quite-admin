@@ -212,16 +212,42 @@ test('release, Pages and PyPI workflow scripts execute the shared gate before pu
   }
 });
 
-test('full CI builds one wheel and sdist pair, verifies clean installations and uploads both', () => {
+test('each native target tests the installed abi3 encoder and exports before upload', () => {
+  const {native} = workflow('distributions.yml').jobs;
+  assert.equal(native['runs-on'], '${{ matrix.os }}');
+  assert.deepEqual(native.strategy.matrix.include, [
+    {os: 'ubuntu-24.04', target: 'manylinux_x86_64'},
+    {os: 'ubuntu-24.04-arm', target: 'manylinux_aarch64'},
+    {os: 'macos-15', target: 'macosx_arm64'},
+    {os: 'macos-15-intel', target: 'macosx_x86_64'},
+    {os: 'windows-2025', target: 'win_amd64'},
+  ]);
+  const build = native.steps.find(step => step.uses?.startsWith('pypa/cibuildwheel@'));
+  assert.equal(build.with.only, 'cp311-${{ matrix.target }}');
+  assert.equal(build.env.CIBW_ENVIRONMENT, 'HATCH_BUILD_HOOK_ENABLE_CUSTOM=1');
+  assert.match(build.env.CIBW_TEST_COMMAND, /assert exports\._encode_xlsx_rows is _speedups\.encode_xlsx_rows/);
+  assert.match(build.env.CIBW_TEST_COMMAND, /python -I -m pytest .*test_exports\.py.*test_spreadsheets\.py/);
+  const upload = native.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.ok(native.steps.indexOf(upload) > native.steps.indexOf(build));
+  assert.equal(upload.with.name, 'native-${{ matrix.target }}');
+  assert.equal(upload.with.path, 'wheelhouse/*-cp311-abi3-*.whl');
+  assert.equal(upload.with['if-no-files-found'], 'error');
+});
+
+test('full CI verifies the universal pair and all native wheels before uploading one release artifact', () => {
   const distributionsWorkflow = workflow('distributions.yml');
   assert.ok(distributionsWorkflow.on.includes('workflow_call'));
+  assert.equal(distributionsWorkflow.jobs.distributions.needs, 'native');
   const steps = distributionsWorkflow.jobs.distributions.steps;
   const builds = steps.filter(step => step.run === 'uv build');
   assert.equal(builds.length, 1);
+  const download = steps.find(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.deepEqual(download.with, {pattern: 'native-*', 'merge-multiple': true, path: 'dist'});
   const checkIndex = steps.findIndex(step => step.run?.includes('scripts/check_distributions.py'));
   assert.ok(checkIndex > steps.indexOf(builds[0]));
+  assert.ok(checkIndex > steps.indexOf(download));
   assert.match(steps[checkIndex].run, /twine check --strict dist\/\*/);
-  assert.match(steps[checkIndex].run, /uv run --no-project python scripts\/check_distributions\.py/);
+  assert.match(steps[checkIndex].run, /uv run --no-project python scripts\/check_distributions\.py --require-native/);
   const uploadIndex = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.ok(uploadIndex > checkIndex);
   assert.equal(steps[uploadIndex].with.name, 'quite-admin-distributions');

@@ -6,7 +6,7 @@
 [![Tests](https://img.shields.io/github/actions/workflow/status/lyova24/quite-admin/ci.yml?branch=master&event=push&style=for-the-badge&label=tests&labelColor=202020)](https://github.com/lyova24/quite-admin/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/quite-admin?style=for-the-badge&label=PyPI&labelColor=202020&color=3395fd)](https://pypi.org/project/quite-admin/)
 
-**Version: 0.10.3** · [Changelog](https://github.com/lyova24/quite-admin/blob/master/CHANGELOG.md)
+**Version: 0.11.0** · [Changelog](https://github.com/lyova24/quite-admin/blob/master/CHANGELOG.md)
 
 **An admin panel for your existing FastAPI or Litestar models.**
 
@@ -148,6 +148,7 @@ uv run ruff format --check src tests examples scripts
 
 CI checks CPython 3.11–3.15, with dedicated PostgreSQL/MySQL contracts and isolated
 minimum/latest dependency profiles. Tagged releases reuse successful CI for the exact
-commit, publish source archives and deploy its documentation artifact; the separate PyPI
-workflow publishes the same validated wheel/sdist pair from CI through Trusted Publishing.
+commit, publish source archives and deploy its documentation artifact. The PyPI
+workflow publishes the verified universal wheel, accelerated wheels and source archive
+from CI through Trusted Publishing.
 [Development](https://lyova24.github.io/quite-admin/en/development.html) · [Release policy](https://lyova24.github.io/quite-admin/en/releases.html).

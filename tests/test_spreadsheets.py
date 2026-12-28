@@ -108,6 +108,8 @@ def test_utf8_csv_preserves_quoted_cells_and_source_line_numbers(delimiter):
         ("prices.csv", b"id,price\n1,\0"),
         ("prices.csv", b'key,note\n1,"broken'),
         ("prices.csv", b'key,note\n1,bro"ken'),
+        ("prices.csv", b'key,note\n1,"first ""quoted"" field"\n2,bad"field"'),
+        ("prices.csv", b'key;note\n1;"first\nline"\n2,bad"'),
         ("prices.csv", b'key,note\n1,"bad"text'),
         ("prices.csv", b"\r\n,\n"),
         ("prices.csv", exports._xlsx(["id", "price"], [])),
@@ -139,6 +141,16 @@ def test_first_sheet_uses_relationships_rich_strings_sparse_cells_and_real_row_n
         ["id", "note", "active"],
         [(5, ["12", "", "true"]), (6, ["13", "Café & чай", ""]), (10, ["14", "План №1", "false"])],
     )
+
+
+def test_xlsx_mixed_namespaces_and_late_formula_after_many_distinct_tags():
+    extra = "".join(f"<ext{i}/>" for i in range(80))
+    row = (
+        '<row xmlns="" xmlns:s="urn:sheet"><ext/><s:c><s:v>1</s:v></s:c>'
+        '<c t="inlineStr"><is><s:t>ok</s:t></is></c><s:c t="b"><v>0</v></s:c></row>'
+    )
+    assert read_sheet("sheet.xlsx", workbook(extra + row))[1] == [(3, ["1", "ok", "false"])]
+    rejected("sheet.xlsx", workbook(extra + row + '<ext xmlns:q="urn:other"><q:f/></ext>'))
 
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-16-le", "utf-16-be"])
@@ -220,5 +232,6 @@ def test_file_column_and_reused_string_limits():
     rejected("input.csv", b", ".join([b"x"] * 101), 413)
     rejected("input.csv", b"\n" * (768 * 1024 + 1), 413)
     rejected("book.xlsx", workbook('<row><c r="CW3"><v>1</v></c></row>'), 413)
+    rejected("book.xlsx", workbook("<row>" + "<c/>" * 101 + "</row>"), 413)
     shared = f'<sst xmlns="{_NS}"><si><t>{"x" * 20000}</t></si><si/><si/></sst>'
     rejected("book.xlsx", workbook('<row><c t="s"><v>0</v></c></row>' * 19, shared=shared), 413)

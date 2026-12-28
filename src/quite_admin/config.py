@@ -369,7 +369,17 @@ class ModelOptions:
         managed_fields: frozenset[str] = frozenset(),
     ) -> dict[str, Any]:
         writable = self.writable_fields(schema, creating)
-        writable = {name: item for name, item in writable.items() if name not in managed_fields}
+        return self._parse_writable_values(writable, data, creating, managed_fields)
+
+    @staticmethod
+    def _parse_writable_values(
+        writable: Mapping[str, Field],
+        data: Mapping[str, Any],
+        creating: bool,
+        managed_fields: frozenset[str],
+    ) -> dict[str, Any]:
+        if managed_fields:
+            writable = {name: item for name, item in writable.items() if name not in managed_fields}
         errors: dict[str, str] = {}
         values: dict[str, Any] = {}
         for name in data:

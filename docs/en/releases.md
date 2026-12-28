@@ -32,8 +32,8 @@ the documented tested matrix; dependency ranges are not proof of every combinati
    and its documentation and distribution artifacts for that exact commit, then publishes
    the GitHub release with the matching changelog and marks it Latest.
 5. After that workflow succeeds, `pages.yml` deploys the existing CI documentation
-   artifact. In parallel, `pypi.yml` downloads the verified **one universal wheel and
-   one sdist** from the same full CI run, without rebuilding them.
+   artifact. In parallel, `pypi.yml` downloads the verified **universal wheel, source
+   distribution and platform wheels** from the same full CI run without rebuilding them.
 6. A separate job uploads the verified files to PyPI through Trusted Publishing; a final
    job installs the exact version from the public index and checks packaged resources.
 
@@ -75,11 +75,16 @@ downloads `quite-admin-distributions` from that CI run and passes the same files
 `pypi-distributions` to the isolated Trusted Publishing job.
 
 GitHub release downloads remain the automatic source-code ZIP/tar.gz archives.
-Wheel/sdist files go to PyPI, not GitHub release assets. A dedicated full-CI job builds
-one pair, runs strict Twine checks and checks clean installations, packaged resources
-and FastAPI/Litestar mounting with `scripts/check_distributions.py`. Python test matrix
-jobs do not build packages. Both distributions explicitly use core metadata **2.4**;
-checks reject a different metadata version.
+PyPI receives all distributions under one package name and version.
+Full CI builds one universal Python wheel and one source distribution (sdist).
+It also builds `cp311-abi3` wheels with the C extension for CPython 3.11–3.15 with
+the GIL on Linux (manylinux x86_64 and aarch64), macOS (Intel and Apple silicon)
+and Windows (x64). Each platform job tests the installed wheel's XLSX encoder.
+
+The distribution workflow runs strict Twine checks and uses
+`scripts/check_distributions.py` to verify the complete set of files, clean
+installations, packaged resources and FastAPI/Litestar mounting. All distributions
+must use core metadata **2.4**. The Python test matrix builds no packages.
 
 The source archive includes the package, tests, examples, documentation and their build
 tools from the paths listed in `pyproject.toml`. In a Git checkout the distribution
@@ -124,7 +129,8 @@ uv add 'quite-admin[sqlalchemy,litestar]'
 The core also installs as `pip install quite-admin` without ORM dependencies.
 Other extras are `sqlmodel`, `tortoise`, `peewee`, `gino-legacy`, `pydantic`, `fastapi`, `litestar`
 and `all`. GINO 1.x requires a separate environment from modern SQLAlchemy adapters.
-Installation from an unpacked source archive remains available.
+See [XLSX acceleration](exports.md#xlsx-acceleration) to install from source
+without the C extension.
 
 ## Dependency security
 
@@ -179,7 +185,7 @@ CI exercises Chromium, Firefox and WebKit against a disposable fictional databas
 It checks filters and related-ID lookup, debounced search, CSV/XLSX downloads,
 inline toggles and stale writes, themed calendars, narrow layouts and the no-script
 fallback. Failed browser jobs retain screenshots and traces. Python matrix jobs test
-the source checkout; the dedicated distribution job verifies the wheel/sdist pair.
+the source checkout. The distribution workflow verifies all wheels and the sdist.
 Both **CI ready** and full **Release ready** require its success when selected.
 Documentation and distribution artifacts remain separate from GitHub release assets.
 

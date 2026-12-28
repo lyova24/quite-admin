@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.0 — Unreleased
+
+- Write XLSX exports and blank import templates in bounded batches without constructing
+  an XML tree for each row. Preserve literal text, field permissions and export limits.
+- Include a C encoder in compatible CPython wheels. The universal wheel and default
+  source build use the optimized Python encoder. To install without the extension,
+  run `python -m pip install --no-binary=quite-admin quite-admin` in a fresh environment.
+- Reduce CSV export memory use and speed up field formatting and CSV/XLSX parsing
+  in both builds. Reuse standard writable field definitions within an import preview
+  or worker batch while preserving per-row validation and custom parsers.
+- Reuse a SQLite service connection during each import or bulk job. Progress updates
+  still commit independently, with the same recovery and duplicate prevention rules.
+
 ## 0.10.3 — 2026-12-28
 
 This is the first published version of the 0.10 series. It includes all changes since 0.9.7.
