@@ -226,6 +226,7 @@ test('each native target tests the installed abi3 encoder and exports before upl
   assert.equal(build.with.only, 'cp311-${{ matrix.target }}');
   assert.equal(build.env.CIBW_ENVIRONMENT, 'HATCH_BUILD_HOOK_ENABLE_CUSTOM=1');
   assert.match(build.env.CIBW_TEST_COMMAND, /assert exports\._encode_xlsx_rows is _speedups\.encode_xlsx_rows/);
+  assert.match(build.env.CIBW_TEST_COMMAND, /assert exports\._write_csv_rows is _speedups\.write_csv_rows/);
   assert.match(build.env.CIBW_TEST_COMMAND, /python -I -m pytest .*test_exports\.py.*test_spreadsheets\.py/);
   const upload = native.steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.ok(native.steps.indexOf(upload) > native.steps.indexOf(build));

@@ -136,7 +136,10 @@ done:
     return result;
 }
 
+PyObject *write_csv_rows(PyObject *self, PyObject *args);
+
 static PyMethodDef methods[] = {
+    {"write_csv_rows", write_csv_rows, METH_VARARGS, "Write UTF-8 CSV rows in bounded chunks."},
     {"encode_xlsx_rows", encode_xlsx_rows, METH_O, "Encode a batch of worksheet rows as UTF-8 XML."},
     {NULL, NULL, 0, NULL}
 };

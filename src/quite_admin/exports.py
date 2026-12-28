@@ -5,8 +5,9 @@ from __future__ import annotations
 import csv
 import io
 import re
+from codecs import BOM_UTF8
 from collections.abc import Iterable, Iterator, Sequence
-from itertools import chain
+from itertools import chain, islice
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from starlette.exceptions import HTTPException
@@ -16,6 +17,7 @@ MAX_ROWS = 10_000
 MAX_JOIN_ROWS = 1_000
 MAX_LINKS = 10_000
 MAX_BYTES = 32 * 1024 * 1024
+_SIZE_ERROR = "Export is too large. Narrow the filters."
 FORMATS = {
     "csv": "text/csv",
     "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -138,10 +140,16 @@ def _xlsx(headers: Sequence[str], rows: Sequence[Sequence[str | None]]) -> bytes
 
 def _check_size(size: int) -> None:
     if size > MAX_BYTES:
-        raise HTTPException(413, "Export is too large. Narrow the filters.")
+        raise HTTPException(413, _SIZE_ERROR)
 
 
-def _csv(rows: Iterable[_Row]) -> bytes:
+try:
+    from ._speedups import write_csv_rows as _write_csv_rows
+except ImportError:
+    _write_csv_rows = None
+
+
+def _csv_python(rows: Iterable[_Row]) -> bytes:
     # Encode each row directly into the response buffer, including the BOM exactly once.
     output = io.BytesIO()
     with io.TextIOWrapper(output, encoding="utf-8-sig", newline="", write_through=True) as text:
@@ -149,6 +157,9 @@ def _csv(rows: Iterable[_Row]) -> bytes:
         for row in rows:
             escaped = []
             for value in row:
+                # Match the native encoder even for a str subclass overriding indexing.
+                if value is not None and type(value) is not str:
+                    value = str.__str__(value)
                 if value:
                     first = value[0]
                     if first in "\t\r\n=+-@" or (
@@ -161,13 +172,29 @@ def _csv(rows: Iterable[_Row]) -> bytes:
         return output.getvalue()
 
 
+def _csv(rows: Iterable[_Row]) -> bytes:
+    if _write_csv_rows is None:
+        return _csv_python(rows)
+    output = io.BytesIO()
+    iterator = iter(rows)
+    while batch := list(islice(iterator, _BATCH_ROWS)):
+        if not output.tell():
+            _check_size(len(BOM_UTF8))
+            output.write(BOM_UTF8)
+        try:
+            _write_csv_rows(batch, output.write, MAX_BYTES - output.tell())
+        except BufferError as exc:
+            raise HTTPException(413, _SIZE_ERROR) from exc
+    return output.getvalue()
+
+
 def download(slug: str, format: str, headers: list[str], rows: list[list[str | None]]) -> Response:
     """All values are text to preserve Decimal, UUID and large integer precision."""
     size = sum(
-        len(value) if value.isascii() else len(value.encode("utf-8"))
+        len(value) if type(value) is str and value.isascii() else len(str.encode(value))
         for row in rows
         for value in row
-        if value
+        if value is not None
     )
     return _download(slug, format, headers, rows, size)
 
@@ -176,7 +203,7 @@ def _download(
     slug: str, format: str, headers: list[str], rows: list[list[str | None]], row_bytes: int
 ) -> Response:
     # The export view already counted row bytes while formatting and enforcing the limit.
-    _check_size(row_bytes + sum(len(name.encode("utf-8")) for name in headers))
+    _check_size(row_bytes + sum(len(str.encode(name)) for name in headers))
     # Check before rendering; XLSX has a per-cell text limit of 32767 UTF-16 units.
     if format == "xlsx":
         # Each code point occupies at most two UTF-16 units.

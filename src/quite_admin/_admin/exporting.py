@@ -132,8 +132,10 @@ class ExportViews:
                         cell = "\n".join(value or "" for value in formatted)
                     else:
                         cell = formatted[0] if formatted else None
-                if cell:
-                    size += len(cell) if cell.isascii() else len(cell.encode("utf-8"))
+                if cell is not None:
+                    size += (
+                        len(cell) if type(cell) is str and cell.isascii() else len(str.encode(cell))
+                    )
                     if size > exports.MAX_BYTES:
                         raise HTTPException(413, "Export is too large. Narrow the filters.")
                 row.append(cell)

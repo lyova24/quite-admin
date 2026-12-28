@@ -33,6 +33,7 @@ from quite_admin.adapters.sql import SQLAdapter
 assert quite_admin.__version__ == sys.argv[1] == metadata.version("quite-admin")
 assert Path(quite_admin.__file__).is_relative_to(Path(sys.prefix))
 assert exports._encode_xlsx_rows is exports._encode_xlsx_rows_python
+assert exports._write_csv_rows is None
 root = resources.files("quite_admin")
 for name in ("py.typed", "templates/quite_admin/list.html", "templates/quite_admin/_icons.html",
              "static/admin.css", "static/logo.svg", "static/filters.js",

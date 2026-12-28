@@ -59,17 +59,17 @@ Scroll inside the panel to reach **Download** when many columns are available.
 Escape or a click outside closes the panel. Without JavaScript, use the download
 icon again to close it.
 
-### XLSX acceleration {#xlsx-acceleration}
+### CSV and XLSX acceleration {#xlsx-acceleration}
 
 When you run `python -m pip install quite-admin`, pip selects a compatible wheel with
 the C extension if available. Otherwise it installs the universal Python wheel.
 Both builds share a package name and version. Neither requires a C compiler on the server.
 
-The extension encodes cell text as XML for XLSX exports and blank import templates.
-If the extension cannot be imported, quite-admin uses the Python encoder automatically.
-Both preserve the same cell contents, permissions and size limits. Both builds use
-the same Python code for CSV export, reading uploaded files and preparing previews.
-No changes to `Admin` are needed.
+The extension writes CSV rows and encodes XLSX cell text as XML for exports and
+blank import templates. If the extension cannot be imported, quite-admin uses the
+Python writers automatically. Both builds preserve the same cell contents, CSV
+formula protection, permissions and size limits. Reading uploaded files and preparing
+previews use Python in both builds. No changes to `Admin` are needed.
 
 To install without the C extension in a fresh environment, build quite-admin from
 source with the default settings. Other dependencies can still use wheels.

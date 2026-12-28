@@ -79,7 +79,7 @@ PyPI receives all distributions under one package name and version.
 Full CI builds one universal Python wheel and one source distribution (sdist).
 It also builds `cp311-abi3` wheels with the C extension for CPython 3.11–3.15 with
 the GIL on Linux (manylinux x86_64 and aarch64), macOS (Intel and Apple silicon)
-and Windows (x64). Each platform job tests the installed wheel's XLSX encoder.
+and Windows (x64). Each platform job tests the installed wheel's CSV and XLSX writers.
 
 The distribution workflow runs strict Twine checks and uses
 `scripts/check_distributions.py` to verify the complete set of files, clean
@@ -129,7 +129,7 @@ uv add 'quite-admin[sqlalchemy,litestar]'
 The core also installs as `pip install quite-admin` without ORM dependencies.
 Other extras are `sqlmodel`, `tortoise`, `peewee`, `gino-legacy`, `pydantic`, `fastapi`, `litestar`
 and `all`. GINO 1.x requires a separate environment from modern SQLAlchemy adapters.
-See [XLSX acceleration](exports.md#xlsx-acceleration) to install from source
+See [CSV and XLSX acceleration](exports.md#xlsx-acceleration) to install from source
 without the C extension.
 
 ## Dependency security

@@ -173,12 +173,14 @@ uvx --from 'twine>=6,<7' twine check --strict dist/*
 uv run python scripts/check_distributions.py
 ```
 
-### Build the XLSX extension
+### Build the CSV and XLSX extension {#build-the-xlsx-extension}
 
 The Python encoder and the private C module `quite_admin._speedups` write worksheet
 XML in batches of up to 64 rows and 131,072 characters of cell text before escaping.
 A longer row forms its own batch. Python handles field formatting, permissions,
-limits and ZIP compression in both builds.
+limits and ZIP compression in both builds. For CSV, Python passes up to 64 rows
+per call to the extension, which writes at most 128 KiB per chunk and checks
+the remaining output budget even when one cell spans multiple chunks.
 
 To build a local wheel with the C module, use a GIL-enabled CPython 3.11–3.15 with
 development headers and a C compiler. Run this command in a POSIX shell from the
@@ -189,7 +191,7 @@ HATCH_BUILD_HOOK_ENABLE_CUSTOM=1 uv build --wheel
 ```
 
 The resulting wheel in `dist/` has a `cp311-abi3` tag and a platform tag. The build
-hook is off by default. See [XLSX acceleration](exports.md#xlsx-acceleration)
+hook is off by default. See [CSV and XLSX acceleration](exports.md#xlsx-acceleration)
 for how pip selects a build.
 
 ## Current limitations

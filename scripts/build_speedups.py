@@ -18,7 +18,9 @@ class SpeedupsHook(BuildHookInterface):
 
         # Keep compiled files outside src so a later pure build cannot pick them up.
         self.work = TemporaryDirectory()
-        extension = Extension("quite_admin._speedups", ["native/xlsx.c"], py_limited_api=True)
+        extension = Extension(
+            "quite_admin._speedups", ["native/xlsx.c", "native/csv.c"], py_limited_api=True
+        )
         dist = Distribution({"ext_modules": [extension]})
         build = dist.get_command_obj("build")
         build.build_base = self.work.name

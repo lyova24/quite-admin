@@ -29,7 +29,8 @@ jobs:
           CIBW_TEST_REQUIRES: 'pytest>=8,<10 pytest-asyncio>=0.24,<2 aiosqlite>=0.20 httpx>=0.27,<1'
           CIBW_TEST_COMMAND: >-
             python -I -c "from quite_admin import _speedups, exports;
-            assert exports._encode_xlsx_rows is _speedups.encode_xlsx_rows" &&
+            assert exports._encode_xlsx_rows is _speedups.encode_xlsx_rows;
+            assert exports._write_csv_rows is _speedups.write_csv_rows" &&
             python -I -m pytest -q "{project}/tests/test_exports.py" "{project}/tests/test_spreadsheets.py"
       - uses: actions/upload-artifact@v4
         with:

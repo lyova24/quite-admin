@@ -10,7 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from litestar import Litestar
 from starlette.exceptions import HTTPException
 
-from quite_admin import Admin, ModelOptions, exports
+from quite_admin import Admin, FieldOptions, ModelOptions, exports
 from quite_admin.relations import RelationAdapter
 
 from .helpers import login
@@ -118,6 +118,15 @@ async def test_export_related_columns_and_target_permissions(related_backend, au
         assert (await client.get("/admin/models/parents/", params=params)).status_code == 400
 
 
+class _Label(str):
+    """Treat the underlying Unicode text consistently, including custom formatters."""
+
+    def _unexpected(self, *args, **kwargs):
+        raise AssertionError("Export used an overridden str method")
+
+    __getitem__ = __len__ = __str__ = __radd__ = encode = isascii = lstrip = _unexpected
+
+
 def test_export_size_limits_and_csv_formula_escaping(monkeypatch):
     values = ["=1", " +1", "@cmd", "\tdata", "\n=1", "\rdata", "\xa0\t-2", "text,with\nnewline"]
     response = exports.download("items", "csv", ["name"], [[value] for value in values])
@@ -128,7 +137,7 @@ def test_export_size_limits_and_csv_formula_escaping(monkeypatch):
     monkeypatch.setattr(exports, "MAX_BYTES", 7)
     monkeypatch.setattr(exports, "_csv", lambda _: pytest.fail("Oversize input reached the writer"))
     with pytest.raises(HTTPException) as exc:
-        exports.download("items", "csv", ["name"], [["🙂"]])
+        exports.download("items", "csv", [_Label("name")], [[_Label("🙂")]])
     assert exc.value.status_code == 413
 
 
@@ -139,6 +148,10 @@ async def test_csv_preserves_exact_bytes_and_checks_encoded_size(
     adapter, model = web_backend
     await adapter.create(model, {"name": "\u2003=1", "note": '"тест",\r\n🙂'})
     await adapter.create(model, {"name": " \tlabel", "note": None})
+    web_admin.configure(
+        "items",
+        options=ModelOptions(fields={"name": FieldOptions(formatter=_Label)}),
+    )
     expected = 'name,note\r\n\'\u2003=1,"""тест"",\r\n🙂"\r\n \tlabel,\r\n'.encode("utf-8-sig")
     app = FastAPI() if framework == "fastapi" else Litestar()
     getattr(web_admin, "mount_" + framework)(app)
@@ -161,6 +174,80 @@ async def test_csv_preserves_exact_bytes_and_checks_encoded_size(
         monkeypatch.setattr(exports, "MAX_BYTES", payload_bytes + len("namenote") - 1)
         monkeypatch.setattr(exports, "_csv", lambda _: pytest.fail("Oversize input reached writer"))
         assert (await client.get(url)).status_code == 413
+
+
+def test_csv_matches_python_across_rows_and_chunks(monkeypatch):
+    whitespace = (
+        "\t\n\v\f\r\x1c\x1d\x1e\x1f \x85\xa0\u1680"
+        + "".join(chr(i) for i in range(0x2000, 0x200B))
+        + "\u2028\u2029\u202f\u205f\u3000"
+    )
+    rows = [
+        [_Label(space + "\t" + prefix + "1"), space, space + "text", None]
+        for space in whitespace
+        for prefix in "=+-@"
+    ]
+    rows.extend(
+        [
+            (),
+            [None],
+            [""],
+            ["\ufeff@literal", "\u200b=literal", " \tdata", "\rdata", "\n", "\t"],
+            ['a\0,""\r\n🙂\ufffe', None, "", " "],
+            ["x" * (128 * 1024 - 1) + '🙂"', '"' * (128 * 1024), "end"],
+        ]
+    )
+    expected = exports._csv_python(rows)
+    monkeypatch.setattr(exports, "MAX_BYTES", len(expected))
+    assert exports._csv(iter(rows)) == expected
+    monkeypatch.setattr(exports, "MAX_BYTES", len(expected) - 1)
+    with pytest.raises(HTTPException) as exc:
+        exports._csv(iter(rows))
+    assert exc.value.status_code == 413
+
+
+def test_csv_encoder_does_not_retry_after_failure(monkeypatch):
+    def broken(batch, write, remaining):
+        write(b"partial")
+        raise RuntimeError("Encoder failed")
+
+    monkeypatch.setattr(exports, "_write_csv_rows", broken)
+    with pytest.raises(RuntimeError, match="Encoder failed"):
+        exports.download("items", "csv", ["name"], [["text"]])
+
+
+@pytest.mark.skipif(exports._write_csv_rows is None, reason="Native wheel only")
+def test_csv_native_limits_types_and_errors():
+    write = exports._write_csv_rows
+    parts = []
+    limit = 128 * 1024
+    rows = [("a" * (limit - 1) + "🙂", None)]
+    expected = exports._csv_python(rows)[3:]
+    write(rows, parts.append, len(expected))
+    assert [len(part) for part in parts] == [limit, len(expected) - limit]
+    assert b"".join(parts) == expected
+    parts.clear()
+    with pytest.raises(BufferError):
+        write(rows, parts.append, len(expected) - 1)
+    assert sum(map(len, parts)) <= len(expected) - 1
+
+    for batch in (None, [None], [[42]], [[b"bytes"]]):
+        with pytest.raises(TypeError):
+            write(batch, parts.append, 100)
+    with pytest.raises(TypeError):
+        write(rows, None, 100)
+    with pytest.raises(ValueError):
+        write(rows, parts.append, -1)
+    with pytest.raises(OverflowError):
+        write(rows, parts.append, 2**100)
+    with pytest.raises(UnicodeEncodeError):
+        write([["\ud800"]], parts.append, 100)
+
+    def fail(chunk):
+        raise OSError("Write failed")
+
+    with pytest.raises(OSError, match="Write failed"):
+        write(rows, fail, len(expected))
 
 
 def test_xlsx_wide_row_preserves_text_and_utf16_limit():

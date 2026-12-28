@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "quite-admin"
-version = "0.11.1"
+version = "0.11.2"
 description = "An admin panel for existing FastAPI and Litestar models."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -89,7 +89,7 @@ dependencies = ["setuptools>=77"]
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
 only-include = [
-  "src/quite_admin", "native/xlsx.c", "api", "tests", "examples", "scripts",
+  "src/quite_admin", "native/xlsx.c", "native/csv.c", "api", "tests", "examples", "scripts",
   "docs", "demo", ".github/workflows", ".gitignore",
   "pyproject.toml", "uv.lock", "package.json", "package-lock.json", "playwright.config.mjs",
   "README.md", "LICENSE", "CHANGELOG.md", "SECURITY.md",

@@ -79,7 +79,7 @@ diff с последним опубликованным релизом, вклю
 Полный CI собирает один универсальный wheel на Python и один архив исходников (sdist).
 Дополнительно он собирает wheel `cp311-abi3` с расширением на C для CPython 3.11–3.15
 с GIL под Linux (manylinux x86_64 и aarch64), macOS (Intel и Apple silicon)
-и Windows (x64). На каждой платформе CI устанавливает wheel и проверяет запись XLSX.
+и Windows (x64). На каждой платформе CI устанавливает wheel и проверяет запись CSV и XLSX.
 
 Workflow дистрибутивов запускает строгую проверку Twine и с помощью
 `scripts/check_distributions.py` проверяет комплектность файлов, чистые установки,
@@ -129,7 +129,7 @@ uv add 'quite-admin[sqlalchemy,litestar]'
 Ядро устанавливается как `pip install quite-admin` без ORM-зависимостей. Другие extras:
 `sqlmodel`, `tortoise`, `peewee`, `gino-legacy`, `pydantic`, `fastapi`, `litestar`, `all`. GINO 1.x
 требует отдельного окружения от современных SQLAlchemy-адаптеров. Установка из исходников
-без расширения на C описана в разделе [Ускорение XLSX](exports.md#xlsx-acceleration).
+без расширения на C описана в разделе [Ускорение CSV и XLSX](exports.md#xlsx-acceleration).
 
 ## Уязвимости зависимостей
 
