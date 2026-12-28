@@ -1,35 +1,42 @@
 # Changelog
 
-## 0.11.6 — Unreleased
+## 0.11.6 — 2026-12-28
 
-- **0.11.6** Store confirmed import values separately from per-row progress in new batches.
-  Preserve recovery and retry behavior for jobs created by earlier versions.
-  Upgrade the application and all workers together. Older workers cannot read new batches.
-  Recheck dynamic field restrictions and respect custom record visibility during previews.
-  Apply the same XLSX text limits to custom formatter results in both builds.
-- **0.11.5** Size database reads for import previews by table width and field types.
-  Keep the 25-row display and the worker's 50-row batches unchanged.
-- **0.11.4** Reuse translations and encoded link parameters while rendering a list,
-  including partial navigation and filters without JavaScript.
-- **0.11.3** Read XLSX rows and shared strings incrementally, avoiding a full worksheet
-  tree. Check the entire first sheet before presenting a preview.
-- **0.11.2** Accelerate CSV exports and templates in compatible wheels. The Python and C
-  writers use the same quoting, Unicode, formula protection and byte limits.
-- **0.11.1** Batch repeated references to existing related records in import previews.
-  Keep permission checks per row and reread the target before applying changes.
+This is the first published version of the 0.11 series. It includes all changes since 0.10.3.
 
-### 0.11.0
+### Upgrading
 
-- Write XLSX exports and blank import templates in bounded batches without constructing
-  an XML tree for each row. Preserve literal text, field permissions and export limits.
-- Include a C encoder in compatible CPython wheels. The universal wheel and default
-  source build use the optimized Python encoder. To install without the extension,
-  run `python -m pip install --no-binary=quite-admin quite-admin` in a fresh environment.
-- Reduce CSV export memory use and speed up field formatting and CSV/XLSX parsing
-  in both builds. Reuse standard writable field definitions within an import preview
-  or worker batch while preserving per-row validation and custom parsers.
-- Reuse a SQLite service connection during each import or bulk job. Progress updates
-  still commit independently, with the same recovery and duplicate prevention rules.
+**Update the application and all background workers together.** Version 0.11.6
+can resume earlier imports and display their reports without a database migration.
+Older workers cannot read newly prepared import batches.
+
+### CSV and XLSX exports
+
+- Compatible wheels include a C extension for CSV exports, XLSX cell encoding
+  and blank import templates. On other platforms pip installs the universal
+  Python wheel. Both versions work without changes to the application.
+- To install the Python implementation in a fresh environment, run
+  `python -m pip install --no-binary=quite-admin quite-admin`.
+- Both writers process rows in bounded batches. They apply the same field
+  restrictions, CSV formula protection and size limits, including the XLSX
+  text limit for values returned by custom formatters.
+
+### Imports and background jobs
+
+- Read XLSX rows and shared strings incrementally to reduce peak memory use.
+  Validate the entire first sheet before displaying the preview.
+- Size preview queries by record width and batch repeated references to related
+  records. Respect custom record readers and recheck dynamic field restrictions
+  for each row. Workers reread related records before saving changes.
+- Store confirmed inputs separately from per-row progress. Prevent a superseded
+  worker from restoring discarded values and recover from a lost storage response.
+- Reuse a SQLite connection within each import or bulk job. Progress updates
+  still commit independently. Close the connection even on repeated cancellation.
+
+### List rendering
+
+- Reuse translated labels and encoded links within each list request, including
+  partial navigation and filters without JavaScript.
 
 ## 0.10.3 — 2026-12-28
 
