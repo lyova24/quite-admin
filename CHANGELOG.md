@@ -1,18 +1,10 @@
 # Changelog
 
-## 0.10.3 — Unreleased
+## 0.10.3 — 2026-12-28
 
-- Wrap related record names and descriptions on phones, keep search results and paging accessible, enlarge touch controls in forms and move actions below the last field on short screens.
+This is the first published version of the 0.10 series. It includes all changes since 0.9.7.
 
-## 0.10.2 — Unreleased
-
-- Fit filter fields and date pickers on short landscape screens and wrap history period tabs when text is enlarged.
-
-## 0.10.1 — Unreleased
-
-- Keep export and bulk actions in view on short screens, fit column choices on phones and enlarge touch targets in list rows.
-
-## 0.10.0 — Unreleased
+### New features (0.10.0)
 
 - Enable CSV and XLSX imports with `ModelOptions.import_fields` and optional `import_relations`. Download templates with table-prefixed headers. Creation, updates, clearing fields and related record creation each require explicit consent. Try importing products or orders with customers in the examples and browser demo.
 - Review up to 10,000 import rows in pages of 25. Search changes, jump to errors and check the number of distinct new related records. Confirmation covers all ready rows across pages and filters.
@@ -20,6 +12,12 @@
 - Create or edit a related record in a side panel, keep the parent draft and refresh the selection after saving. The related record saves independently. Try it on an order and its customer.
 - Enable background bulk actions across a filtered table with `bulk_all=True`. Review the selection, pause or resume work, cancel, download errors and retry failed rows. Use the built-in asyncio worker or enqueue IDs with `Admin(job_executor=...)`.
 - Configure `aggregate_fields` and `group_by_fields` for selection summaries. Count matching records and compare sums, averages, minimums and maximums across all pages in one database query. Try Products or Orders in the examples and browser demo. Custom adapters can implement `AggregateAdapter`.
+
+### Interface fixes
+
+- **0.10.1 — Lists and exports.** Keep export and bulk actions in view on short screens, fit column choices on phones and enlarge touch targets in list rows.
+- **0.10.2 — Filters and dates.** Fit filter fields and date pickers on short landscape screens and wrap history period tabs when text is enlarged.
+- **0.10.3 — Forms and relationships.** Wrap related record names and descriptions on phones, keep search results and paging accessible, enlarge touch controls in forms and move actions below the last field on short screens.
 
 ## 0.9.7 — 2026-12-24
 
