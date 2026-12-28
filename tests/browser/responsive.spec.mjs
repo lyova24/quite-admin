@@ -168,3 +168,58 @@ test.describe('touch lists', () => {
     }
   });
 });
+
+test.describe('landscape filters and calendars', () => {
+  test.use({hasTouch:true, viewport:{width:568, height:320}});
+
+  test('choose a number range without losing the field list', async ({page}) => {
+    await page.goto('/admin/models/entries/');
+    await page.locator('[data-filter-add]').click();
+    const dialog = page.locator('#filter-editor');
+    await dialog.locator('[data-field="f.count"]').click();
+    const operator = dialog.locator('#filter-operator');
+    await expect(operator).toBeInViewport({ratio:0.99});
+    await operator.selectOption('between');
+    await expect(dialog.locator('#filter-value-1')).toBeInViewport({ratio:0.99});
+    await expect(dialog.locator('[data-field="f.count"]')).toBeInViewport();
+    await dialog.locator('#filter-value-0').fill('10');
+    await dialog.locator('#filter-value-1').fill('20');
+    await dialog.getByRole('button', {name:'Apply filter', exact:true}).click();
+    await expect(page.locator('.active-filters')).toContainText('10');
+    await expect(page.locator('.active-filters')).toContainText('20');
+  });
+
+  test('the calendar shows selectable dates even when neither side has room', async ({page}) => {
+    await page.goto('/admin/models/entries/new');
+    const input = page.locator('[name=day]');
+    await input.fill('2026-11-02');
+    const control = page.locator('.form-date-control').filter({has:input});
+    await control.getByRole('button', {name:'Choose date', exact:true}).click();
+    const day = control.getByRole('button', {name:'2026-11-15', exact:true});
+    await expect(day).toBeInViewport({ratio:0.99});
+    expect(await day.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    })).toBe(true);
+    await day.click();
+    await expect(input).toHaveValue('2026-11-15');
+    await expect(input).toBeFocused();
+  });
+});
+
+test('enlarged period tabs stay visible and keyboard accessible on phones', async ({page}) => {
+  await page.route('**/assets/admin.css', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body:(await response.text()) + '\n:root { --ui-font-size: 150%; }'});
+  });
+  await page.setViewportSize({width:390, height:844});
+  await page.goto('/admin/history');
+  await page.locator('[data-history-period] > summary').press('Enter');
+  const tabs = page.locator('.period-tabs');
+  const range = tabs.getByRole('tab', {name:'Date range'});
+  await expect(range).toBeInViewport({ratio:0.99});
+  expect(await tabs.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await range.press('Enter');
+  await expect(range).toHaveAttribute('aria-selected', 'true');
+  await fitsViewport(page, page.locator('#history-period-panel'));
+});

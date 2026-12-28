@@ -5,11 +5,16 @@ leave **Contains** selected, enter `Alex` and apply. It matches `Alex Smith` and
 Filtering runs in the database before counting and pagination, and CSV/XLSX exports use
 exactly the same conditions. It works with both ORM adapters and SQL reflection.
 
-The modal keeps a searchable field list on the left and the selected field's condition
-and values on the right. Field types, a condition preview and existing conditions stay
-visible. Click an active chip to edit it, × to remove it, or **Add another condition**
+Search for a field in the dialog, then choose its condition and enter the values.
+On narrow phones the field list sits above the condition. In landscape you can
+scroll the two columns independently. Check the preview before applying the filter.
+Click an active chip to edit it, × to remove it, or **Add another condition**
 to constrain the same scalar field again. Close, Cancel, Escape and clicking the backdrop
 leave the current filters unchanged. Date controls and all colors follow the admin theme.
+
+When there isn't enough room above or below a date field on a record form, its calendar
+opens in the center of the screen. In history, the period tabs wrap when you enlarge
+the text so you can still select **Date range**.
 
 [![Choose a field, condition and value](../assets/screenshots/filters.png)](../assets/screenshots/filters.png)
 

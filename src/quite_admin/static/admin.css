@@ -133,7 +133,7 @@ a.collection-card:hover { border-color: var(--accent-border); }
 .history-period-panel { position: absolute; top: calc(100% + 0.5rem); right: 0; width: 20.625rem; }
 .history-period-panel[data-period-view=range] { width: 36.875rem; }
 .period-tabs { display: flex; border-bottom: var(--border); padding: 0 var(--space-3); }
-.period-tabs > button { flex: 1; padding: var(--space-4) var(--space-2); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--text-xs); white-space: nowrap; cursor: pointer; }
+.period-tabs > button { flex: 1 1 auto; min-width: 0; padding: var(--space-4) var(--space-2); border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; cursor: pointer; }
 .period-tabs > button[aria-selected=true] { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
 .history-period [data-period-panel] { padding: var(--space-3); }
 .history-period-panel:not([data-period-view=quick]) [data-period-panel=quick],
@@ -713,7 +713,6 @@ a.filter-chip:hover { border-color: var(--accent-border); }
 .form-date-panel { order: 2; width: 18.75rem; max-height: min(20.625rem, 60vh); }
 .form-date-calendar { padding: var(--space-3); }
 .form-date-panel.date-panel-align-left { left: 0; right: auto; }
-.form-date-panel.date-panel-constrained { max-height: 35vh; }
 .form-temporal-row { display: grid; min-width: 0; }
 .form-temporal-datetime { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .form-temporal-datetime > .form-date-control { flex: 1 1 10rem; }
@@ -735,6 +734,15 @@ a.filter-chip:hover { border-color: var(--accent-border); }
 .date-time-panel { position: absolute; top: calc(100% + 0.5rem); right: 0; width: 21.875rem; }
 .date-time-range-panel { width: 38.75rem; }
 .date-time-panel.date-picker-above { top: auto; bottom: calc(100% + 0.5rem); }
+.form-date-panel.date-panel-constrained { position: fixed; inset: 0; margin: auto; height: fit-content; max-width: calc(100vw - 1rem); max-height: calc(100dvh - 1rem); }
+@media (max-height: 24em) {
+  .form-date-calendar { padding-block: var(--space-2); }
+  .form-date-calendar .date-calendar-toolbar { margin-bottom: var(--space-1); }
+  .date-picker-panel .date-picker-footer { position: static; padding-block: var(--space-2); }
+  .period-tabs > button, .history-period [data-period-panel], .period-panel-footer { padding-block: var(--space-2); }
+  .period-section-label { margin-bottom: var(--space-1); }
+  .period-panel-footer { gap: var(--space-1); }
+}
 .date-picker-heading { padding: var(--space-3) var(--space-4); border-bottom: var(--border); color: var(--accent); font-weight: 600; font-size: var(--text-sm); }
 .date-picker-columns { display: grid; padding: var(--space-3); gap: var(--space-5); }
 .date-picker-range-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -817,7 +825,8 @@ a.filter-chip:hover { border-color: var(--accent-border); }
 
 .filter-dialog { width: min(47.5rem, calc(100vw - 1.5rem)); max-height: calc(100dvh - 2rem); margin: auto; padding: 0; border: var(--border); border-radius: var(--radius); color: var(--text); background: var(--paper); }
 .filter-dialog-heading { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: var(--border); }
-.filter-dialog-layout { display: grid; grid-template-columns: 13.125rem minmax(0,1fr); max-height: calc(100dvh - 10rem); overflow-y: auto; }
+.filter-dialog[open] { display: flex; flex-direction: column; }
+.filter-dialog-layout { display: grid; grid-template-columns: 13.125rem minmax(0,1fr); min-height: 0; overflow-y: auto; }
 .filter-dialog-sidebar { padding: var(--space-3); border-inline-end: var(--border); background: var(--subtle); min-width: 0; }
 .filter-dialog-sidebar .filter-field-menu { max-height: 55vh; overflow-y: auto; margin-top: var(--space-2); }
 .filter-dialog-pane { min-width: 0; }
@@ -839,7 +848,31 @@ a.filter-chip:hover { border-color: var(--accent-border); }
 .filter-dialog .calendar-control { display: grid; grid-template-columns: minmax(0,1fr) var(--control-height); }
 .filter-dialog .calendar-panel { position: static; grid-column: 1 / -1; justify-self: end; width: min(18.125rem, 100%); box-shadow: none; }
 .filter-dialog .filter-editor-footer { flex-wrap: wrap; }
-@media (max-width: 37.5em) { .filter-dialog-layout { grid-template-columns: minmax(0,1fr); } .filter-dialog-sidebar { border-inline-end: 0; border-bottom: var(--border); } .filter-dialog-sidebar .filter-field-menu { max-height: 8.125rem; } }
+@media (pointer: coarse) {
+  .filter-editor-body > select { height: 2.5rem; }
+}
+@media (max-width: 37.5em) and (min-height: 35em), (max-width: 30em) {
+  .filter-dialog-layout { grid-template-columns: minmax(0,1fr); }
+  .filter-dialog-sidebar { border-inline-end: 0; border-bottom: var(--border); }
+  .filter-dialog-sidebar .filter-field-menu { max-height: min(8.125rem, 15dvh); }
+}
+@media (max-width: 37.5em), (max-height: 35em) {
+  .filter-dialog { max-height: calc(100dvh - 1rem); }
+  .filter-dialog-heading, .filter-dialog-sidebar, .filter-editor-heading, .filter-editor-body, .filter-editor-footer { padding: var(--space-2) var(--space-3); }
+  .filter-editor-values:not(:empty) { margin-top: var(--space-2); }
+}
+@media (min-width: 30em) and (max-height: 35em) {
+  .filter-dialog-layout { grid-template-columns: 35% minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+  .filter-dialog-sidebar, .filter-dialog-pane { overflow-y: auto; }
+  .filter-dialog-sidebar { border-inline-end: var(--border); border-bottom: 0; }
+  .filter-dialog-sidebar .filter-field-menu { max-height: none; overflow: visible; }
+  .filter-editor-body { display: grid; grid-template-columns: auto minmax(0,1fr); align-items: center; column-gap: var(--space-2); }
+  .filter-editor-body > label { margin: 0; }
+  .filter-editor-body > :is(.filter-editor-values, .filter-preview, .field-error) { grid-column: 1 / -1; }
+  .filter-dialog-pane :is(input, select, textarea) { scroll-margin-block: var(--space-2); }
+  .filter-editor-heading, .filter-editor-footer, .filter-preview { padding-block: var(--space-1); }
+  .filter-preview { margin-top: var(--space-1); }
+}
 /* Explicit page-local selections and the confirmation step. */
 .bulk-panel { flex-shrink: 0; }
 .bulk-panel summary { position: relative; cursor: pointer; }

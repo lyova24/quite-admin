@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2 — Unreleased
+
+- Fit filter fields and date pickers on short landscape screens and wrap history period tabs when text is enlarged.
+
 ## 0.10.1 — Unreleased
 
 - Keep export and bulk actions in view on short screens, fit column choices on phones and enlarge touch targets in list rows.
