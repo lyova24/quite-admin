@@ -18,7 +18,7 @@ from ..config import ModelOptions
 from ..errors import AdminError, Conflict, NotFound, ValidationError
 from ..storage import StorageConflict, StorageError
 from .foreign_keys import lookup_rows
-from .import_relations import ImportRelationViews, _UncertainCreate
+from .import_relations import ImportRelationViews, _preview_read_size, _UncertainCreate
 from .spreadsheets import read_sheet
 from .web import FORM_BODY_LIMIT
 from .worker import new_job_id
@@ -372,12 +372,14 @@ class ImportViews(ImportRelationViews):
             row.message = self.gettext("Unable to complete this action.")
 
     async def _preview_records(self, request, resource, candidates):
-        # Keep custom get() and permission-dependent reads per record. For native
-        # simple keys, bound full revision reads to a normal page at a time.
+        # Keep custom get() and permission-dependent reads per record. The
+        # display page size is independent of the database read size.
         keys = resource.schema.primary_keys
         batch = self._can_batch_import(resource)
-        for start in range(0, len(candidates), 25):
-            group = candidates[start : start + 25]
+        size = _preview_read_size(resource) if batch else _PAGE_SIZE
+        columns = self._revision_fields(resource) if batch else ()
+        for start in range(0, len(candidates), size):
+            group = candidates[start : start + size]
             found = None
             if batch:
                 remote = keys[0].name
@@ -385,7 +387,7 @@ class ImportViews(ImportRelationViews):
                     self._read,
                     resource,
                     remote,
-                    self._revision_fields(resource),
+                    columns,
                     (
                         resource.schema.parse_key(token)[remote]
                         for _, token, _, _ in group

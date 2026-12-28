@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.11.4 — Unreleased
+## 0.11.5 — Unreleased
 
+- **0.11.5** Size database reads for import previews by table width and field types.
+  Keep the 25-row display and the worker's 50-row batches unchanged.
 - **0.11.4** Reuse translations and encoded link parameters while rendering a list,
   including partial navigation and filters without JavaScript.
 - **0.11.3** Read XLSX rows and shared strings incrementally, avoiding a full worksheet

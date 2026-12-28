@@ -147,6 +147,11 @@ In both views you can filter by result, jump to errors or enter a page number.
 Without JavaScript, the server renders later pages as expandable sections.
 To apply only part of a file, prepare a smaller file and preview it again.
 
+The server can read up to 250 existing records at a time for a preview with a
+built-in adapter and a single integer or UUID key. Wide tables use smaller batches.
+Tables with deferred, multiline, binary or JSON fields keep a batch size of 25.
+This only affects database reads. Preview pages still show 25 rows.
+
 ### Track an import {#import-jobs}
 
 The server prepares the file and preview during the request. After confirmation,

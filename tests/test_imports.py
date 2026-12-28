@@ -467,7 +467,7 @@ def test_import_fields_must_be_safe_writable_model_fields():
 
 
 async def test_import_batches_native_previews_and_preserves_custom_reads(
-    import_client, web_backend, monkeypatch
+    import_client, web_backend, web_admin, monkeypatch
 ):
     adapter, model = web_backend
     created = [await adapter.create(model, {"name": f"item-{i}"}) for i in range(26)]
@@ -481,6 +481,11 @@ async def test_import_batches_native_previews_and_preserves_custom_reads(
 
     monkeypatch.setattr(adapter, "_list", count_reads)
     assert "Ready: 26" in (await preview(import_client, sheet, overwrite="true")).text
+    assert calls == [26]
+
+    calls.clear()
+    web_admin.configure("items", options=replace(OPTIONS, deferred_fields=("note",)))
+    assert "Ready: 26" in (await preview(import_client, sheet, overwrite="true")).text
     assert calls == [25, 1]
 
     async def restricted_get(model, key):
@@ -490,6 +495,52 @@ async def test_import_batches_native_previews_and_preserves_custom_reads(
     denied = await preview(import_client, sheet, overwrite="true")
     assert "Failed: 26" in denied.text and "__confirmation" not in denied.text
     assert calls == [25, 1]
+
+
+@pytest.mark.parametrize(
+    ("extra_columns", "length", "expected"),
+    [(1, 120, [250, 1]), (62, 120, [128, 123]), (1, 65536, [25] * 10 + [1])],
+)
+async def test_import_sizes_reads_for_the_full_revision(
+    tmp_path, auth, monkeypatch, extra_columns, length, expected
+):
+    engine = create_engine(f"sqlite:///{tmp_path}/inventory.db")
+    items = Table(
+        "items",
+        MetaData(),
+        Column("id", Integer, primary_key=True),
+        Column("stock", Integer),
+        *(Column(f"extra{i}", String(length)) for i in range(extra_columns)),
+    )
+    try:
+        items.create(engine)
+        with engine.begin() as connection:
+            connection.execute(items.insert(), [{"id": i, "stock": 1} for i in range(1, 252)])
+        adapter = SQLAdapter(engine)
+        admin = Admin(auth=auth, secret_key="s" * 48, adapters=[adapter], secure_cookies=False)
+        admin.configure("items", options=ModelOptions(import_fields=("stock",)))
+        host = FastAPI()
+        admin.mount_fastapi(host)
+        sizes = []
+        read = adapter._list
+
+        async def count_reads(model, query, **kwargs):
+            sizes.append(query.limit)
+            assert len(query.columns) == extra_columns + 2
+            return await read(model, query, **kwargs)
+
+        monkeypatch.setattr(adapter, "_list", count_reads)
+        async with (
+            admin.lifespan(),
+            AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client,
+        ):
+            await login(client)
+            sheet = "items.id,items.stock\n" + "".join(f"{i},2\n" for i in range(1, 252))
+            page = await preview(client, sheet, overwrite="true")
+            assert "Ready: 251" in page.text
+            assert sizes == expected
+    finally:
+        engine.dispose()
 
 
 async def test_import_prepares_create_fields_once_per_preview_and_worker_batch(

@@ -23,6 +23,20 @@ class _UncertainCreate(Conflict):
     """The create call might have committed without returning a record."""
 
 
+def _preview_read_size(resource):
+    # A revision covers the entire record, including fields omitted from the file.
+    # Aim for at most 8,192 ordinary fields or about a million declared characters.
+    # This is a query sizing heuristic, not a byte limit on database values.
+    if resource.options.deferred_fields:
+        return 25
+    width = 0
+    for item in resource.schema.fields:
+        if item.multiline or item.kind in {"binary", "json"}:
+            return 25
+        width += max(128, item.max_length or 0)
+    return max(25, min(250, (1024 * 1024) // width))
+
+
 @dataclass(frozen=True)
 class _ImportRelation:
     name: str
@@ -147,9 +161,10 @@ class ImportRelationViews:
         revisions = {}
         ids = list(keys)
         columns = self._revision_fields(target)
-        for start in range(0, len(ids), 25):
+        size = _preview_read_size(target)
+        for start in range(0, len(ids), size):
             records = await lookup_rows(
-                self._read, target, pk.name, columns, ids[start : start + 25]
+                self._read, target, pk.name, columns, ids[start : start + size]
             )
             for record in records.values():
                 token = target.schema.record_key(record)

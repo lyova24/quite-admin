@@ -22,7 +22,7 @@ from .storage import (
 )
 from .theme import Theme
 
-__version__ = "0.11.4"
+__version__ = "0.11.5"
 
 __all__ = [
     "ADAPTER_API_VERSION",
