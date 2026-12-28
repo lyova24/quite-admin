@@ -139,3 +139,32 @@ test('an application can retain compact sizing or enlarge the rem base without c
   await trigger.click();
   await expect(picker.getByRole('searchbox')).toBeVisible();
 });
+
+test.describe('touch lists', () => {
+  test.use({hasTouch:true});
+
+  test('short screens keep menus in view and export choices fit the panel', async ({page}) => {
+    await page.goto('/admin/models/entries/');
+    for (const [width, height] of [[320,568],[568,320],[390,844]]) {
+      await page.setViewportSize({width,height});
+      for (const selector of ['.export-panel', '[data-bulk-panel]']) {
+        await page.evaluate(() => window.scrollTo(0,0));
+        const panel = page.locator(selector);
+        await panel.locator('summary').click();
+        const menu = panel.locator('form');
+        await expect(menu).toBeInViewport({ratio:0.99});
+        await fitsViewport(page, menu);
+        if (selector === '.export-panel') {
+          const columns = menu.locator('.export-columns');
+          expect(await columns.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+        }
+        await page.keyboard.press('Escape');
+        await expect(menu).toBeHidden();
+      }
+    }
+    for (const selector of ['[data-bulk-key]', '.cell-edit', '.delete-action']) {
+      const box = await page.locator(selector).first().boundingBox();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(24);
+    }
+  });
+});

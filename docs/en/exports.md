@@ -53,8 +53,10 @@ Narrow filters or use CSV for very long cell values. Invalid filters return 422.
 Reads can observe concurrent changes. Export leaves business data unchanged and
 uses the same authentication and read permissions as record browsing.
 
-The square download icon beside search opens a compact export panel. Escape or a click
-outside closes it; the panel also works without JavaScript through native disclosure.
+Open **Export data** in the list toolbar. On phones the actions appear below search.
+Scroll inside the panel to reach **Download** when many columns are available.
+Escape or a click outside closes the panel. Without JavaScript, use the download
+icon again to close it.
 
 ## Related columns in custom adapters
 

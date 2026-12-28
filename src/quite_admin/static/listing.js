@@ -43,6 +43,9 @@
       if (!panel.open) return;
       clearTimeout(timer);
       for (const other of panels) if (other !== panel) other.open = false;
+      const menu = panel.querySelector('form');
+      if (menu && menu.getBoundingClientRect().bottom > window.innerHeight)
+        menu.scrollIntoView({block:'nearest', inline:'nearest'});
     });
   }
   document.addEventListener('click', e => {for(const panel of panels)if(!panel.contains(e.target))panel.open=false;}, {signal:lifetime.signal});

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1 — Unreleased
+
+- Keep export and bulk actions in view on short screens, fit column choices on phones and enlarge touch targets in list rows.
+
 ## 0.10.0 — Unreleased
 
 - Enable CSV and XLSX imports with `ModelOptions.import_fields` and optional `import_relations`. Download templates with table-prefixed headers. Creation, updates, clearing fields and related record creation each require explicit consent. Try importing products or orders with customers in the examples and browser demo.
