@@ -235,6 +235,11 @@ single-column primary keys. The relationship must be writable on the create form
 Normal form permissions apply, including list and view access to the target, create
 permission for new related records and access to the configured fields.
 
+If many orders reference the same customer, the preview can read distinct customers
+in batches and reuse their versions for that file. This applies to built-in reads
+with integer or UUID keys. Custom readers and permission callbacks keep per-row
+checks. The worker reads the customer again before saving each order.
+
 With the default mount, `GET /admin/models/{slug}/actions/import` opens the form.
 Append `?template=csv` or `?template=xlsx` to download a template. The form sends
 the file and then the confirmation in separate CSRF-protected `POST` requests to

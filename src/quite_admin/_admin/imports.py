@@ -2,7 +2,7 @@
 
 import hmac
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cached_property, partial
 
 from anyio import to_thread
@@ -17,9 +17,8 @@ from ..concurrency import CheckedAdapter, StaleRecord, WriteGuard
 from ..config import ModelOptions
 from ..errors import AdminError, Conflict, NotFound, ValidationError
 from ..storage import StorageConflict, StorageError
-from .foreign_keys import lookup_reader, lookup_rows
+from .foreign_keys import lookup_rows
 from .import_relations import ImportRelationViews, _UncertainCreate
-from .records import RecordViews
 from .spreadsheets import read_sheet
 from .web import FORM_BODY_LIMIT
 from .worker import new_job_id
@@ -376,13 +375,7 @@ class ImportViews(ImportRelationViews):
         # Keep custom get() and permission-dependent reads per record. For native
         # simple keys, bound full revision reads to a normal page at a time.
         keys = resource.schema.primary_keys
-        batch = (
-            len(keys) == 1
-            and keys[0].kind in {"integer", "uuid"}
-            and resource.options.permission is None
-            and getattr(self._record, "__func__", None) is RecordViews._record
-            and lookup_reader(resource.adapter)
-        )
+        batch = self._can_batch_import(resource)
         for start in range(0, len(candidates), 25):
             group = candidates[start : start + 25]
             found = None
@@ -445,6 +438,18 @@ class ImportViews(ImportRelationViews):
                 )
                 continue
             valid.append((row, token, cells, values))
+        if layout.relations and "create" in flags:
+            # Existing records cannot change links. A supplied generated key
+            # always refers to an update, even if the record no longer exists.
+            creates = valid
+            if any(pk.generated or pk.foreign_key for pk in resource.schema.primary_keys):
+                creates = [candidate for candidate in valid if candidate[1] is None]
+            layout = replace(
+                layout,
+                relations=[
+                    await self._preview_relation(link, creates) for link in layout.relations
+                ],
+            )
         async for row, token, cells, values, record in self._preview_records(
             request, resource, valid
         ):

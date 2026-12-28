@@ -306,6 +306,69 @@ async def test_order_links_existing_customer_without_target_write_access(feature
     assert orders[-1][1:] == ("pending", Decimal("31.50"), customer.id)
 
 
+async def test_preview_batches_distinct_targets_only_with_native_reads(feature_demo, monkeypatch):
+    admin, _, sessions, client = feature_demo
+    _, customers = snapshot(sessions)
+    target = (await admin.resources())["customers"]
+    first, second = (str(customer.id) for customer in customers[:2])
+    rows = [
+        ["", "12", first, ""],
+        ["", "13", "", "0" + first],
+        ["", "14", second, second],
+        ["", "15", "", "999999"],
+    ] * 15
+    header = ["orders.id", "orders.total", "orders.customer_id", "customers.id"]
+    sizes = []
+    read = target.adapter._list
+
+    async def count(model, query, **kwargs):
+        if model is Customer:
+            sizes.append(query.limit)
+        return await read(model, query, **kwargs)
+
+    monkeypatch.setattr(target.adapter, "_list", count)
+    for attempt in (1, 2):
+        page = await preview(client, rows, header=header, create="true")
+        assert "Ready: 45" in page.text and "Failed: 15" in page.text
+        assert sizes == [3] * attempt
+
+    calls = 0
+
+    async def restricted_get(model, key):
+        nonlocal calls
+        calls += 1
+        return None
+
+    monkeypatch.setattr(target.adapter, "get", restricted_get)
+    page = await preview(client, rows[:4], header=header, create="true")
+    assert "Failed: 4" in page.text and "__confirmation" not in page.text
+    assert sizes == [3, 3] and calls == 4
+
+
+async def test_repeated_customer_still_checks_permission_for_each_row(feature_demo):
+    admin, _, sessions, client = feature_demo
+    _, customers = snapshot(sessions)
+    target = (await admin.resources())["customers"]
+    checks = 0
+
+    def allow_first(request, identity, action):
+        nonlocal checks
+        if action == "view" and "key" in request.path_params:
+            checks += 1
+            return checks == 1
+        return True
+
+    admin.configure("customers", options=replace(target.options, permission=allow_first))
+    page = await preview(
+        client,
+        [["", "12", str(customers[0].id)]] * 2,
+        header=["orders.id", "orders.total", "customers.id"],
+        create="true",
+    )
+    assert "Ready: 1" in page.text and "Failed: 1" in page.text
+    assert checks == 2
+
+
 async def test_duplicate_email_cannot_modify_or_silently_link_an_existing_customer(feature_demo):
     _, _, sessions, client = feature_demo
     initial = snapshot(sessions)

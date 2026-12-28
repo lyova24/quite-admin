@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.11.0 — Unreleased
+## 0.11.1 — Unreleased
+
+- **0.11.1** Batch repeated references to existing related records in import previews.
+  Keep permission checks per row and reread the target before applying changes.
+
+### 0.11.0
 
 - Write XLSX exports and blank import templates in bounded batches without constructing
   an XML tree for each row. Preserve literal text, field permissions and export limits.

@@ -14,6 +14,8 @@ from ..activity import sensitive_name
 from ..concurrency import StaleRecord
 from ..errors import AdminError, Conflict, NotFound, ValidationError
 from ..storage import Document, StorageError
+from .foreign_keys import lookup_reader, lookup_rows
+from .records import RecordViews
 from .worker import related_kind
 
 
@@ -27,6 +29,7 @@ class _ImportRelation:
     source: str
     columns: tuple[str, ...]
     editor: dict
+    preview_revisions: dict[str, str] | None = None
 
     @property
     def target(self):
@@ -35,6 +38,14 @@ class _ImportRelation:
     @property
     def can_create(self):
         return len(self.columns) > 2
+
+    def parse_key(self, values):
+        source, remote, *columns = self.columns
+        pk = self.target.schema.primary_keys[0]
+        keys = [pk.parse(values[name]) for name in (source, remote) if values.get(name)]
+        if not keys or keys[0] != keys[-1] or any(values.get(name) for name in columns):
+            raise ValueError
+        return keys[0]
 
 
 @dataclass(frozen=True)
@@ -99,6 +110,52 @@ def _parse_target(target, raw):
 
 
 class ImportRelationViews:
+    def _can_batch_import(self, resource):
+        keys = resource.schema.primary_keys
+        return (
+            len(keys) == 1
+            and keys[0].kind in {"integer", "uuid"}
+            and resource.options.permission is None
+            and getattr(self._record, "__func__", None) is RecordViews._record
+            and lookup_reader(resource.adapter) is not None
+        )
+
+    async def _preview_relation(self, relation, candidates):
+        """Retain only the version of each distinct target for this preview."""
+        target = relation.target
+        pk = target.schema.primary_keys[0]
+        if (
+            not self._can_batch_import(target)
+            or pk.parser is not None
+            or pk.formatter is not None
+            or getattr(self._can_import_target, "__func__", None)
+            is not ImportRelationViews._can_import_target
+        ):
+            return relation
+
+        source, remote = relation.columns[:2]
+        keys = set()
+        for _, _, _, values in candidates:
+            if not (values.get(source) or values.get(remote)):
+                continue
+            try:
+                keys.add(relation.parse_key(values))
+            except ValueError:
+                # The normal per-row path reports invalid and conflicting keys.
+                continue
+
+        revisions = {}
+        ids = list(keys)
+        columns = self._revision_fields(target)
+        for start in range(0, len(ids), 25):
+            records = await lookup_rows(
+                self._read, target, pk.name, columns, ids[start : start + 25]
+            )
+            for record in records.values():
+                token = target.schema.record_key(record)
+                revisions[token] = self._bulk_revision(target, record)
+        return replace(relation, preview_revisions=revisions)
+
     async def _can_import_target(self, child, target):
         return await self._allowed(child, target, "list") and await self._allowed(
             child, target, "view"
@@ -160,10 +217,14 @@ class ImportRelationViews:
         uses = Counter(name for item in result for name in item.columns)
         return [item for item in result if all(uses[name] == 1 for name in item.columns)]
 
-    async def _import_target_revision(self, request, target, token):
+    async def _import_target_revision(self, request, target, token, preview_revisions=None):
         child = _target_request(request, target, token)
         if not await self._can_import_target(child, target):
             raise HTTPException(422, "Invalid related record.")
+        if preview_revisions is not None:
+            if token not in preview_revisions:
+                raise HTTPException(422, "Invalid related record.")
+            return preview_revisions[token]
         try:
             record = await self._record(target, token)
         except NotFound as exc:
@@ -181,30 +242,30 @@ class ImportRelationViews:
             target = relation.target
             source, remote, *columns = relation.columns
             local = resource.schema.by_name[relation.source]
-            ids = [values[column] for column in (source, remote) if values.get(column)]
+            has_key = values.get(source) or values.get(remote)
             raw = {
                 column.removeprefix(target.slug + "."): values[column]
                 for column in columns
                 if values.get(column)
             }
-            if not ids and not raw:
+            if not has_key and not raw:
                 if creating and not local.nullable and not local.has_default:
                     raise HTTPException(422, "A related record is required.")
                 continue
             if not creating:
                 raise HTTPException(422, "Cannot change links to existing records.")
-            if ids:
+            if has_key:
                 pk = target.schema.primary_keys[0]
                 try:
-                    keys = [pk.parse(value) for value in ids]
-                    if raw or keys[0] != keys[-1]:
-                        raise ValueError
-                    token = target.schema.record_key({pk.name: keys[0]})
+                    key = relation.parse_key(values)
+                    token = target.schema.record_key({pk.name: key})
                 except ValueError as exc:
                     raise HTTPException(422, "Invalid related record.") from exc
-                revision = await self._import_target_revision(request, target, token)
+                revision = await self._import_target_revision(
+                    request, target, token, relation.preview_revisions
+                )
                 links.append(_Link(relation, token, revision, {}))
-                diff.append((source, "—", pk.format(keys[0])))
+                diff.append((source, "—", pk.format(key)))
             else:
                 if not create_related or not relation.can_create:
                     raise HTTPException(422, "Allow creating related records first.")
