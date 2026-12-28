@@ -1,5 +1,6 @@
 """Read one bounded tabular file. Never evaluate spreadsheet formulas or follow links."""
 
+import codecs
 import csv
 import re
 import zlib
@@ -12,6 +13,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 from starlette.exceptions import HTTPException
 
+_XML_CHUNK = 32 * 1024
 _MAX_FILE = 768 * 1024
 _MAX_TEXT = 384 * 1024
 _MAX_CSV_CELL = 128 * 1024
@@ -56,14 +58,17 @@ def _csv_rows(data: bytes) -> Rows:
         raise ValueError from exc
 
 
-class _SheetXML(ET.TreeBuilder):
-    """Reject declarations in the XML parser itself, independent of byte encoding."""
+class _SheetXML:
+    """Parse metadata trees, but only one worksheet row or shared string at a time."""
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, root: str):
+        self.root = root
         self.nodes = 0
         self.depth = 0
         self.names = {}
+        self.found_table = self.in_table = False
+        self.tree: ET.TreeBuilder | None = None
+        self.ready: list[ET.Element] = []
 
     def doctype(self, name, pubid, system):
         raise ValueError
@@ -72,53 +77,108 @@ class _SheetXML(ET.TreeBuilder):
         self.depth += 1
         self.nodes += 1
         _limit(self.depth > 64 or self.nodes > 300_000)
-        return super().start(tag, attrs)
+        if self.tree is None:
+            name = tag.rpartition("}")[2]
+            if self.depth == 1 and name != self.root:
+                raise ValueError
+            # Only direct items in the first sheetData or the shared string table count.
+            if self.root == "worksheet":
+                if self.depth == 2 and name == "sheetData" and not self.found_table:
+                    self.found_table = self.in_table = True
+                if not self.in_table or self.depth != 3 or name != "row":
+                    return
+            elif self.root == "sst" and (self.depth != 2 or name != "si"):
+                return
+            self.tree = ET.TreeBuilder()
+            self.item_depth = self.depth
+        self.tree.start(tag, attrs)
+
+    def data(self, text):
+        if self.tree is not None:
+            self.tree.data(text)
 
     def end(self, tag):
-        self.depth -= 1
-        element = super().end(tag)
-        # Match local element names once instead of running namespace-wildcard
-        # paths for every cell. Relationship attributes keep their namespaces.
+        # Match local element names once. Keep relationship attributes namespaced.
         name = self.names.get(tag)
         if name is None:
             name = tag.rpartition("}")[2]
             if len(self.names) < 64:
                 self.names[tag] = name
-        element.tag = name
-        return element
+        # Reject formulas anywhere in the worksheet, including after sheetData.
+        if self.root == "worksheet" and name == "f":
+            raise ValueError
+        if self.tree is not None:
+            element = self.tree.end(tag)
+            element.tag = name
+            if self.depth == self.item_depth:
+                self.ready.append(self.tree.close())
+                self.tree = None
+        if self.depth == 2:
+            self.in_table = False
+        self.depth -= 1
+
+    def close(self):
+        if self.root == "worksheet" and not self.found_table:
+            raise ValueError
 
 
-def _xml(archive: ZipFile, path: str, root: str) -> ET.Element:
+def _xml_chunks(archive: ZipFile, path: str) -> Iterator[str]:
     # Bound the inflater even when a corrupt directory understates a member's size.
     info = archive.getinfo(path)
     with archive.open(info) as member:
-        raw = member.read(info.file_size + 1)
-    if len(raw) != info.file_size:
-        raise ValueError
-    if raw.startswith((b"\xff\xfe", b"<\x00")):
-        encoding = "utf-16le"
-    elif raw.startswith((b"\xfe\xff", b"\x00<")):
-        encoding = "utf-16be"
-    else:
-        encoding = "utf-8"
-    text = raw.decode(encoding).removeprefix("\ufeff")
-    del raw
-    declaration = re.match(r"""<\?xml\s[^?]*\bencoding\s*=\s*['"]([^'"]+)['"]""", text)
-    if declaration and declaration[1].lower() not in {
-        encoding,
-        encoding.removesuffix("le").removesuffix("be"),
-    }:
-        raise ValueError
-    if "\x00" in text:
-        raise ValueError
-    element = ET.fromstring(text, parser=ET.XMLParser(target=_SheetXML()))
-    if element.tag != root:
-        raise ValueError
-    return element
+        remaining = info.file_size
+        raw = member.read(min(remaining + 1, _XML_CHUNK))
+        if raw.startswith((b"\xff\xfe", b"<\x00")):
+            encoding = "utf-16le"
+        elif raw.startswith((b"\xfe\xff", b"\x00<")):
+            encoding = "utf-16be"
+        else:
+            encoding = "utf-8"
+        decoder = codecs.getincrementaldecoder(encoding)()
+        prolog = []
+        while raw:
+            first = remaining == info.file_size
+            remaining -= len(raw)
+            if remaining < 0:
+                raise ValueError
+            text = decoder.decode(raw, final=remaining == 0)
+            if "\x00" in text:
+                raise ValueError
+            if first:
+                text = text.removeprefix("\ufeff")
+            # The declaration, including its encoding, may span several reads.
+            if prolog or (first and text.startswith("<?xml")):
+                prolog.append(text)
+            if prolog and (">" in text or not remaining):
+                declaration = re.match(
+                    r"""<\?xml\s[^?]*\bencoding\s*=\s*['"]([^'"]+)['"]""", "".join(prolog)
+                )
+                if declaration and declaration[1].lower() not in {
+                    encoding,
+                    encoding.removesuffix("le").removesuffix("be"),
+                }:
+                    raise ValueError
+                prolog.clear()
+            yield text
+            raw = member.read(min(remaining + 1, _XML_CHUNK))
+        if remaining:
+            raise ValueError
+
+
+def _xml(archive: ZipFile, path: str, root: str) -> Iterator[ET.Element]:
+    target = _SheetXML(root)
+    parser = ET.XMLParser(target=target)
+    for chunk in _xml_chunks(archive, path):
+        parser.feed(chunk)
+        # Drain each batch before inflating more data, even for empty rows.
+        yield from target.ready
+        target.ready.clear()
+    parser.close()
+    yield from target.ready
 
 
 def _workbook(archive: ZipFile) -> tuple[str, str]:
-    workbook = _xml(archive, "xl/workbook.xml", "workbook")
+    (workbook,) = _xml(archive, "xl/workbook.xml", "workbook")
     first = workbook.find("sheets/sheet")
     if first is None:
         raise ValueError
@@ -127,7 +187,7 @@ def _workbook(archive: ZipFile) -> tuple[str, str]:
     )
     if not sheet_id:
         raise ValueError
-    links = _xml(archive, "xl/_rels/workbook.xml.rels", "Relationships")
+    (links,) = _xml(archive, "xl/_rels/workbook.xml.rels", "Relationships")
     sheet = strings = None
     for link in links.findall("Relationship"):
         kind = link.get("Type")
@@ -203,15 +263,9 @@ def _xlsx_rows(data: bytes) -> Rows:
         sheet, shared = _workbook(archive)
         strings = []
         if shared in archive.namelist():
-            strings = [_string(item) for item in _xml(archive, shared, "sst").iterfind("si")]
-        worksheet = _xml(archive, sheet, "worksheet")
-        if next(worksheet.iter("f"), None) is not None:
-            raise ValueError
-        table = worksheet.find("sheetData")
-        if table is None:
-            raise ValueError
+            strings = [_string(item) for item in _xml(archive, shared, "sst")]
         previous = 0
-        for row in table.iterfind("row"):
+        for row in _xml(archive, sheet, "worksheet"):
             number = int(row.get("r", previous + 1))
             cells = []
             for cell in row:

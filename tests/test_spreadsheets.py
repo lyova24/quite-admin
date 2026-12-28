@@ -2,12 +2,13 @@
 
 import csv
 from io import BytesIO
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 import pytest
 from starlette.exceptions import HTTPException
 
 from quite_admin import exports
+from quite_admin._admin import spreadsheets
 from quite_admin._admin.spreadsheets import read_sheet
 
 _DOC = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
@@ -23,6 +24,7 @@ def workbook(
     mode="Internal",
     encoding="utf-8",
     declaration="",
+    trailer="",
     shared=None,
     extra=None,
     compression=ZIP_DEFLATED,
@@ -55,7 +57,7 @@ def workbook(
             "xl/worksheets/sheet2.xml",
             (
                 declaration + f'<worksheet xmlns="{_NS}"><sheetData>'
-                f"{_HEADER}{content}</sheetData></worksheet>"
+                f"{_HEADER}{content}</sheetData>{trailer}</worksheet>"
             ).encode(encoding),
         )
         archive.writestr(
@@ -161,6 +163,57 @@ def test_xml_encoding_cannot_bypass_doctype_rejection(encoding):
     assert read_sheet("sheet.xlsx", valid) == (["id", "note", "active"], [])
     for dtd in ("<!DOCTYPE worksheet>", '<!DOCTYPE worksheet [<!ENTITY name "sample">]>'):
         rejected("sheet.xlsx", workbook(encoding=encoding, declaration=prolog + dtd))
+
+
+@pytest.mark.parametrize("encoding", ["utf-8-sig", "utf-16", "utf-16-le", "utf-16-be"])
+def test_streamed_xml_decodes_split_declarations_and_shared_or_inline_text(monkeypatch, encoding):
+    monkeypatch.setattr(spreadsheets, "_XML_CHUNK", 67)
+    declared = "UTF-8" if encoding == "utf-8-sig" else "UTF-16"
+    prefix = '<?xml version="1.0"' + " " * 80
+    prolog = prefix + f'encoding="{declared}"?>'
+    value = "🌱" * 100
+    shared = (
+        prolog + f'<sst xmlns="{_NS}"><si><t>id</t></si><si/><si/>'
+        f"<si><r><t>{value}</t></r><r><t>!</t></r></si></sst>"
+    ).encode(encoding)
+    row = f'<row><c t="s"><v>3</v></c><c t="inlineStr"><is><t>{value}</t></is></c></row>'
+    book = workbook(row, encoding=encoding, declaration=prolog, shared=shared)
+    assert read_sheet("sheet.xlsx", book) == (["id", "", ""], [(3, [value + "!", value, ""])])
+    rejected("sheet.xlsx", workbook(encoding=encoding, declaration=prefix + 'encoding="latin1"?>'))
+    rejected("sheet.xlsx", workbook(encoding=encoding, declaration=prolog + "<!DOCTYPE worksheet>"))
+
+
+def test_xlsx_consumes_rows_before_reading_the_entire_worksheet(monkeypatch):
+    monkeypatch.setattr(spreadsheets, "_XML_CHUNK", 512)
+    book = workbook("<row><c><v>1</v></c></row>" * 100)
+    read = ZipExtFile.read
+    position = 0
+
+    def track(member, n=-1):
+        nonlocal position
+        data = read(member, n)
+        if member.name.endswith("sheet2.xml"):
+            position += len(data)
+        return data
+
+    monkeypatch.setattr(ZipExtFile, "read", track)
+    rows = spreadsheets._xlsx_rows(book)
+    assert next(rows)[0] == 2
+    first = position
+    assert sum(1 for _ in rows) == 100
+    assert 0 < first < position
+
+
+def test_xlsx_checks_the_entire_document_but_only_reads_rows_in_the_first_table():
+    extra = "<row/>" * 6_000
+    row = "<row><c><v>1</v></c></row>"
+    second = f"<sheetData>{row}</sheetData>"
+    book = workbook(f"<ext>{row}</ext>{row}", trailer=extra + second)
+    assert read_sheet("sheet.xlsx", book)[1] == [(3, ["1", "", ""])]
+    for invalid in ("<ext><f/></ext>", "<open>", "\x00"):
+        rejected("sheet.xlsx", workbook(row, trailer=extra + invalid))
+    rejected("sheet.xlsx", workbook(row, trailer=extra + "<x>" * 64 + "</x>" * 64), 413)
+    rejected("sheet.xlsx", workbook(row, trailer="<x/>" * 300_000), 413)
 
 
 @pytest.mark.parametrize(

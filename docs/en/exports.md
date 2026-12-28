@@ -200,6 +200,9 @@ order fails after the customer is saved, the new customer remains.
 - **XLSX** uses the first worksheet. Supply values without formulas. Keep identifiers
   with leading zeroes and long numeric keys as text to preserve them in the spreadsheet.
   The combined size of the unpacked workbook files must not exceed 8 MiB.
+  The server reads rows and shared strings incrementally to limit memory use.
+  It validates the whole first sheet before showing the preview. A formula
+  anywhere on that sheet rejects the file, even after the last data row.
 - Each file can contain 1–10,000 data rows, up to 100 columns including keys and up to
   384 KiB of UTF-8 text across all cells. The file size limit is 768 KiB.
 

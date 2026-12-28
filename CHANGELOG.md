@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.11.2 — Unreleased
+## 0.11.3 — Unreleased
 
+- **0.11.3** Read XLSX rows and shared strings incrementally, avoiding a full worksheet
+  tree. Check the entire first sheet before presenting a preview.
 - **0.11.2** Accelerate CSV exports and templates in compatible wheels. The Python and C
   writers use the same quoting, Unicode, formula protection and byte limits.
 - **0.11.1** Batch repeated references to existing related records in import previews.
