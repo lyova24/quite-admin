@@ -14,6 +14,20 @@ test.beforeEach(async ({page}) => {
   await page.goto('/defaults/models/defaults/new');
 });
 
+test.describe('touch controls', () => {
+  test.use({hasTouch:true, viewport:{width:320, height:568}});
+  test('the switch and default label can be tapped separately', async ({page}) => {
+    const toggle = page.locator('#field-active-switch');
+    const label = page.locator('.checkbox-label').filter({has:defaultFor(page, 'active')});
+    expect((await toggle.boundingBox()).height).toBeGreaterThanOrEqual(24);
+    expect((await label.boundingBox()).height).toBeGreaterThanOrEqual(32);
+    await toggle.tap();
+    await expect(defaultFor(page, 'active')).not.toBeChecked();
+    await label.tap();
+    await expect(defaultFor(page, 'active')).toBeChecked();
+  });
+});
+
 test('explicit edits override only their defaults and survive validation errors', async ({page}) => {
   await expect(page.locator('#field-active-switch + .field-help')).toHaveText('Default');
   for (const name of ['title','active','approved','day','moment','count','payload'])

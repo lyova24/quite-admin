@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3 — Unreleased
+
+- Wrap related record names and descriptions on phones, keep search results and paging accessible, enlarge touch controls in forms and move actions below the last field on short screens.
+
 ## 0.10.2 — Unreleased
 
 - Fit filter fields and date pickers on short landscape screens and wrap history period tabs when text is enlarged.

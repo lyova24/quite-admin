@@ -325,3 +325,49 @@ for (const width of [390, 1512]) {
     await picker.getByRole('searchbox').press('Escape');
   });
 }
+
+test.describe('compact relationship picker', () => {
+  test.use({hasTouch:true});
+  for (const [width, height] of [[320,568], [568,320]]) {
+    test(`read, page through and select similarly named records at ${width}×${height}`, async ({page}) => {
+      await page.setViewportSize({width, height});
+      const picker = await openCustomer(page);
+      await picker.evaluate(root => {
+        root.loadOptions = async ({page}) => ({
+          items: Array.from({length:25}, (_, index) => ({
+            key: `candidate-${page}-${index}`, label: 'Customer with a shared name',
+            description: `customer-with-a-long-contact-address-${page}-${index}@example.test`,
+          })),
+          total:50, has_next:page === 1,
+        });
+      });
+      const trigger = picker.locator('.picker-trigger');
+      await trigger.tap();
+      const panel = picker.locator('.picker-panel');
+      const first = panel.locator('.picker-option').first();
+      await expect(first).toContainText('1-0@example.test');
+      await expectFitsViewport(page, panel);
+      await expect(first).toBeInViewport({ratio:0.99});
+      expect(await first.evaluate(row => [...row.querySelectorAll('.picker-option-text > *')]
+        .every(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight))).toBe(true);
+      const next = panel.getByRole('button', {name:'Next', exact:true});
+      await expect(next).toBeInViewport({ratio:0.99});
+      await next.tap();
+      await expect(first).toContainText('2-0@example.test');
+      const check = first.getByRole('checkbox');
+      await check.tap();
+      await expect(check).toBeChecked();
+      await panel.getByRole('button', {name:'Close', exact:true}).tap();
+      await expect(trigger).toBeFocused();
+      await expect(panel).toBeHidden();
+      expect(await picker.locator('select').evaluate(select =>
+        [...select.selectedOptions].some(option => option.value === 'candidate-2-0'))).toBe(true);
+      const chip = picker.locator('.picker-chip').filter({hasText:'Customer with a shared name'});
+      const remove = chip.getByRole('button', {name:/^Remove/});
+      const box = await remove.boundingBox();
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(32);
+      await remove.tap();
+      await expect(chip).toHaveCount(0);
+    });
+  }
+});

@@ -65,6 +65,8 @@ name, or choose **Create related record** and enter a new name and unique email.
 Save the customer. The panel closes, the picker shows the updated name or selects
 the new customer, and the order still contains your draft status. For a multiple
 relationship such as product tags, the new record is added to the selection.
+On short screens, scroll to the end of the form to save or cancel. The buttons
+stay below the last field so they don't cover it while you type.
 
 **The two saves are independent.** Saving the panel commits the related record and
 any relationships changed inside that panel immediately. Cancelling the order
@@ -136,9 +138,11 @@ use checkboxes, and the picker stays open while adding records. The picker suppo
 Tab, arrow keys, Space/Enter and Escape. Searching never submits the record form.
 Selections are committed together with scalar fields by **Save changes**.
 
-The compact search panel has a limited width rather than spanning the whole form.
-It opens over the form without shifting its fields; when there is more room above
-the selector, it opens upward. Click anywhere on a result row, including its text,
+The search panel opens over the form without shifting its fields. It opens upward
+when there is more room above the selector. On narrow or short screens it opens
+in the center with a **Close** button that preserves your selection. Long names
+and descriptions wrap so you can distinguish similar results before choosing one.
+Click anywhere on a result row, including its text,
 to select a single record or toggle a record in a multiple selection. **Change selection**
 reopens the panel for an existing single selection. Click outside the picker, press
 Escape or Tab out of it to close the panel; the current selection is preserved.

@@ -66,7 +66,8 @@ test('row controls keep their own actions above the stretched link', async ({pag
   await login(page, mount);
   const create=await page.request.get(listing+'new');
   const token=(await create.text()).match(/name="__csrf" value="([^"]+)"/)[1];
-  const name='row-controls-'+randomUUID();
+  // Keep concurrent customer captions out of numeric relation searches.
+  const name='row-controls-'+randomUUID().replace(/\d/g, digit => 'ghijklmnop'[digit]);
   const customer=await page.request.post(mount+'/models/customers/new', {form:{
     __csrf:token, caption:name,
   }});

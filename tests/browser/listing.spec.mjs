@@ -258,7 +258,8 @@ test('foreign-key labels link to the related record above the row target', async
 });
 
 test('related-record return links preserve the source listing after inline refresh', async ({page})=>{
-  const prefix='return-'+crypto.randomUUID();
+  // Keep concurrent customer captions out of numeric relation searches.
+  const prefix='return-'+crypto.randomUUID().replace(/\d/g, digit => 'ghijklmnop'[digit]);
   const created=[];
   try {
     const createCustomer=await page.request.get('/admin/models/customers/new');

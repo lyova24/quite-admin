@@ -335,6 +335,7 @@ class Rendering:
                 "change": "Change selection",
                 "clear": "Clear selection",
                 "search": "Search related records",
+                "shortSearch": "Search",
                 "remove": "Remove",
                 "previous": "Previous",
                 "next": "Next",

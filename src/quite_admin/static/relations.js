@@ -1,6 +1,7 @@
 /* Progressive relationship selection. The native select remains the form value. */
 (() => {
   "use strict";
+  const compactScreen = window.matchMedia("(max-width: 24em), (max-height: 25em)");
   let closeActivePicker;
   // Render the target's normal form in a separate dialog, never inside the
   // parent form. The same field and relation names may occur in both records.
@@ -143,6 +144,9 @@
       search.maxLength = 500;
       search.placeholder = messages.search;
       search.setAttribute("aria-label", messages.search + (label ? ": " + label.textContent.trim() : ""));
+      const searchRow = element("div", null, "picker-search");
+      const dismiss = button(messages.close || "Close", () => closePicker(true));
+      searchRow.append(search, dismiss);
       const status = element("p", null, "field-help picker-status");
       status.setAttribute("role", "status");
       const results = element("div", null, "picker-results");
@@ -166,6 +170,7 @@
         if (!details.open || !root.isConnected) return;
         if (remeasure === true || !preferredHeight) {
           details.classList.remove("picker-constrained");
+          search.placeholder = compactScreen.matches && messages.shortSearch ? messages.shortSearch : messages.search;
           preferredHeight = panel.getBoundingClientRect().height;
         }
         const trigger = summary.getBoundingClientRect();
@@ -175,7 +180,7 @@
         const below = bottom - trigger.bottom - 8;
         const above = trigger.top - top - 8;
         details.classList.toggle("picker-opens-up", below < preferredHeight && above > below);
-        details.classList.toggle("picker-constrained", Math.max(above, below) < preferredHeight);
+        details.classList.toggle("picker-constrained", compactScreen.matches || Math.max(above, below) < preferredHeight);
       }
       const clear = button(messages.clear || "Clear selection", () => {
         chosen.clear();
@@ -431,7 +436,7 @@
         // Let that activation finish; outside pointers and window blur close separately.
         if (event.relatedTarget && !details.contains(event.relatedTarget)) closePicker();
       });
-      panel.append(search, status, results, pager);
+      panel.append(searchRow, status, results, pager);
       details.append(summary, panel);
       root.append(heading, selected, details);
       root.classList.add("is-enhanced");
