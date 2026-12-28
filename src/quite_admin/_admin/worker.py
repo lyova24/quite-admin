@@ -120,9 +120,16 @@ class JobWorker:
             for kind in kinds:
                 while parts := await self.storage.documents(kind, owner=job.owner, limit=20):
                     for part in parts:
-                        await self.storage.delete_document(
-                            part.key, expected_revision=part.revision
-                        )
+                        try:
+                            await self.storage.delete_document(
+                                part.key, expected_revision=part.revision
+                            )
+                        except StorageConflict:
+                            # A concurrent cleanup can delete or trim one input.
+                            # Continue with its siblings and reread any new revision.
+                            current = await self.storage.get_document(part.key)
+                            if current and current.revision == part.revision:
+                                raise
         except Exception as exc:
             await self._logging.emit(
                 "warning", "quite_admin.bulk_cleanup_failed", error_type=type(exc).__name__
@@ -213,15 +220,16 @@ class JobWorker:
                 and "retry" not in controls(job.payload)
             ):
                 await self._clear_parts(job)
-        except StorageConflict:
-            # Compare-and-swap permits just one worker per job.
-            return
         except (Exception, asyncio.CancelledError) as exc:
             if job and job.payload["worker"] == worker:
                 try:
+                    # A part can conflict even while we still own the job. Stop
+                    # it for immediate recovery. A new owner fences this update.
                     await self._checkpoint(job, status="stopped")
                 except (StorageConflict, StorageError):
                     pass  # A persisted, expired lease is also recoverable.
+            if isinstance(exc, StorageConflict):
+                return
             if isinstance(exc, asyncio.CancelledError):
                 raise
             await self._logging.emit(

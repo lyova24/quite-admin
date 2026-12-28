@@ -128,10 +128,19 @@ included in this release.
 
 Use the same protected `AdminStore` for the application and all [workers](extensions.md#running-workers).
 [Import jobs](exports.md#import-jobs) temporarily store confirmed values for ready rows
-only. The original file is never stored in `AdminStore`. Successful rows release their
-input values. The store retains retryable rows and the information needed to reuse
-related records until the job is cancelled or there are no retryable rows left.
-Activity history has its own retention policy.
+only. The original file is never stored in `AdminStore`. For each new batch the worker
+stores its input separately from the progress document. This lets it mark each row
+before the write without copying every cell again.
+
+After saving the batch results, the worker removes inputs for successful rows and
+rows whose outcome is unknown. A stopped job can still have those inputs until it
+resumes or is cancelled. Only retryable rows keep their inputs after batch cleanup.
+The store keeps information for reusing related records until cancellation or
+until there are no retryable rows left. Activity history has its own retention policy.
+
+When upgrading to 0.11.6, update the application and all workers together. The new
+version can resume earlier jobs and display their reports without a database migration.
+Older workers cannot read the new batch format.
 
 ## Activity history
 

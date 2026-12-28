@@ -11,7 +11,7 @@ from anyio import to_thread
 from starlette.exceptions import HTTPException
 
 from ..errors import NotFound
-from ..storage import MAX_DOCUMENT_BYTES, Document, StorageError
+from ..storage import MAX_DOCUMENT_BYTES, Document, StorageConflict, StorageError
 from .imports import _DENIED, _INTERRUPTED, _SPLIT, _Row
 from .worker import _BATCH, part_kind
 
@@ -21,17 +21,38 @@ _SOURCE_SALT = "quite-admin-import-input"
 def _batch_rows(items):
     # JSON escaping can expand control characters sixfold. Base64 bounds the
     # expansion even when one batch contains the sheet's entire text budget.
-    return [
-        {
-            "number": number,
-            "creating": creating,
-            "input": [[b64encode(cell.encode()).decode("ascii") for cell in cells], digest],
-        }
-        for number, cells, creating, digest in items
-    ]
+    rows, inputs = [], []
+    for number, cells, creating, digest in items:
+        rows.append({"number": number, "creating": creating, "input": True})
+        inputs.append([[b64encode(cell.encode()).decode("ascii") for cell in cells], digest])
+    return rows, inputs
+
+
+def _rows(part):
+    # Old jobs stored the approved cells inline, including jobs awaiting a retry.
+    return part.payload["rows"] if "rows" in part.payload else part.payload["progress"]
 
 
 class ImportJobs:
+    async def _import_document(self, job, key):
+        document = await self.storage.get_document(key)
+        if document and (document.owner != job.owner or document.kind != part_kind(job)):
+            raise StorageError()
+        return document
+
+    async def _create_import_document(self, job, key, payload):
+        try:
+            return await self.storage.save_document(
+                Document(key, part_kind(job), job.owner, payload)
+            )
+        except StorageConflict:
+            # A previous worker may have finished the same insert after its
+            # lease expired. Only reuse the exact same approved batch.
+            existing = await self._import_document(job, key)
+            if not existing or existing.payload != payload:
+                raise
+            return existing
+
     async def _start_import_job(self, request, resource, plan):
         # One atomic store write in the confirmation request, regardless of row count.
         # Keep only approved cells, without the file, CSRF binding or browser token.
@@ -61,20 +82,44 @@ class ImportJobs:
         layout.check(data["header"], data["flags"])
         return layout
 
+    async def _prepare_import_part(self, job, offset, items):
+        kind = part_kind(job)
+        key = f"{kind}:{offset}"
+        if await self._import_document(job, key):
+            return job
+        progress, inputs = _batch_rows(items)
+        # Publish progress only after the inputs are durable. A restart
+        # between the two inserts must reuse exactly the approved data.
+        source = await self._create_import_document(job, key + ":input", {"inputs": inputs})
+        try:
+            await self._create_import_document(job, key, {"progress": progress})
+            return await self._renew_worker(job)
+        except StorageConflict:
+            # A stalled insert may land *after* another worker has completed
+            # cleanup. Never remove inputs still needed by that worker.
+            latest = await self.storage.get_document(job.key)
+            if not latest or latest.owner != job.owner or latest.kind != job.kind:
+                raise
+            if latest.payload["status"] == "cancelled":
+                await self._clear_parts(latest)
+            else:
+                part = await self._import_document(job, key)
+                if part and ("rows" in part.payload or not any("input" in r for r in _rows(part))):
+                    await self.storage.delete_document(
+                        source.key, expected_revision=source.revision
+                    )
+            raise
+
     async def _prepare_import(self, job):
         data = job.payload
         rows = await to_thread.run_sync(
             partial(self._import_signer.loads, data["source"], salt=_SOURCE_SALT)
         )
-        kind = part_kind(job)
         # Preparing doesn't touch application tables. Reuse chunks persisted
         # before a restart and discard the compressed source once all are ready.
         for offset in range(data["prepared"], len(rows), _BATCH):
             job = await self._renew_worker(job)
-            key = f"{kind}:{offset}"
-            if not await self.storage.get_document(key):
-                batch = _batch_rows(rows[offset : offset + _BATCH])
-                await self.storage.save_document(Document(key, kind, job.owner, {"rows": batch}))
+            job = await self._prepare_import_part(job, offset, rows[offset : offset + _BATCH])
             prepared = offset + _BATCH
             if prepared < len(rows) and prepared % (20 * _BATCH) == 0:
                 job = await self._checkpoint(job, prepared=prepared)
@@ -83,11 +128,44 @@ class ImportJobs:
         return await self._checkpoint(job, prepared=len(rows), source="", status="running")
 
     async def _import_part(self, job, offset):
-        kind = part_kind(job)
-        part = await self.storage.get_document(f"{kind}:{offset}")
-        if not part or part.owner != job.owner or part.kind != kind:
+        part = await self._import_document(job, f"{part_kind(job)}:{offset}")
+        if not part:
             raise StorageError()
         return part
+
+    async def _import_inputs(self, job, part, rows):
+        if "rows" in part.payload:
+            return None, [row.get("input") for row in rows]
+        source = await self._import_document(job, part.key + ":input")
+        inputs = source.payload["inputs"] if source else [None] * len(rows)
+        if len(inputs) != len(rows) or any(
+            "input" in row and value is None for row, value in zip(rows, inputs, strict=True)
+        ):
+            raise StorageError()
+        return source, inputs
+
+    async def _trim_import_inputs(self, job, source, rows):
+        inputs = source.payload["inputs"]
+        remaining = [
+            value if "input" in row else None for row, value in zip(rows, inputs, strict=True)
+        ]
+        if remaining == inputs:
+            return
+        try:
+            if not any(remaining):
+                await self.storage.delete_document(source.key, expected_revision=source.revision)
+            else:
+                await self.storage.save_document(
+                    replace(source, payload={"inputs": remaining}),
+                    expected_revision=source.revision,
+                )
+        except StorageConflict:
+            # A superseded worker can finish the same cleanup concurrently.
+            current = await self._import_document(job, source.key)
+            if current and current.payload.get("inputs") != remaining:
+                raise
+            if not current and any(remaining):
+                raise
 
     async def _run_import_step(self, job, request, resource, layout):
         data = job.payload
@@ -96,10 +174,14 @@ class ImportJobs:
 
         offset = int(data["after"] or 0)
         part = await self._import_part(job, offset)
-        rows = part.payload["rows"]
+        rows = _rows(part)
+        source, inputs = await self._import_inputs(job, part, rows)
+        # The store may return a detached snapshot. Keep mutating the same
+        # payload for both formats while advancing the CAS revision separately.
+        payload = part.payload
         attempt = data["attempt"]
         dirty = False
-        for row in rows:
+        for row, original in zip(rows, inputs, strict=True):
             if "input" not in row:
                 continue
             if row.get("attempt") == attempt:
@@ -116,9 +198,9 @@ class ImportJobs:
             row.update(attempt=attempt)
             row.pop("status", None)
             part = await self.storage.save_document(
-                replace(part, payload={"rows": rows}), expected_revision=part.revision
+                replace(part, payload=payload), expected_revision=part.revision
             )
-            cells, digest = row["input"]
+            cells, digest = original
             values = dict(zip(data["header"], (b64decode(c).decode() for c in cells), strict=True))
             status, message = await self._apply_import_row(
                 request, resource, layout, job, row, values, digest
@@ -130,8 +212,13 @@ class ImportJobs:
 
         if dirty:
             await self.storage.save_document(
-                replace(part, payload={"rows": rows}), expected_revision=part.revision
+                replace(part, payload=payload), expected_revision=part.revision
             )
+        # Once the outcomes are durable, discard all but retryable inputs in
+        # one write. Repeat this step even after a crash before the checkpoint.
+        if source:
+            job = await self._renew_worker(job)
+            await self._trim_import_inputs(job, source, rows)
         # The persisted results are also the recovery log if the process
         # exits before this checkpoint. Count successes only once per attempt.
         succeeded = data["succeeded"] + sum(
@@ -159,7 +246,7 @@ class ImportJobs:
         try:
             for offset in range(0, job.payload["total"], _BATCH):
                 part = await self._import_part(job, offset)
-                for row in part.payload["rows"]:
+                for row in _rows(part):
                     if "status" in row:
                         outcomes.append(
                             (row["number"], row["status"], row["message"], row.get("related", 0))

@@ -3,6 +3,7 @@
 import asyncio
 import csv
 import io
+import json
 import sqlite3
 from dataclasses import replace
 from types import SimpleNamespace
@@ -13,6 +14,10 @@ from httpx import ASGITransport, AsyncClient
 
 from examples.common import make_demo, seed
 from quite_admin import OperationHooks, PasswordAuth, Query, exports
+from quite_admin._admin.import_jobs import _batch_rows
+from quite_admin._admin.spreadsheets import _MAX_COLUMNS, _MAX_TEXT
+from quite_admin._admin.worker import _BATCH, job_key, part_kind
+from quite_admin.storage import MAX_DOCUMENT_BYTES, StorageError
 
 from . import test_bulk_jobs as jobs
 from . import test_import_relations as orders
@@ -46,8 +51,6 @@ async def update_count(client, backend):
 async def test_import_reuses_one_sqlite_connection_only_during_worker(
     import_client, web_admin, queue, monkeypatch
 ):
-    from quite_admin._admin.worker import _BATCH
-
     web_admin.configure("items", options=replace(uploads.OPTIONS, import_fields=("name",)))
     count = _BATCH + 1
     content = "items.id,items.name\n" + "".join(f",new-{i}\n" for i in range(count))
@@ -280,9 +283,10 @@ async def test_import_survives_executor_failure_without_replaying_the_confirmati
     assert (await adapter.get(model, key))["count"] == 9
 
 
+@pytest.mark.parametrize("legacy", [False, True])
 @pytest.mark.parametrize("hook", ["before_write", "after_write"])
 async def test_interruption_audits_the_commit_without_replaying_an_unconfirmed_write(
-    import_client, web_admin, web_backend, queue, hook
+    import_client, web_admin, web_backend, queue, hook, legacy, monkeypatch
 ):
     adapter, model = web_backend
     web_admin.history_level = "audit"
@@ -291,6 +295,24 @@ async def test_interruption_audits_the_commit_without_replaying_an_unconfirmed_w
         import_client, "items.id,items.name\n,first\n,second", create="true"
     )
     url = await approve(import_client, review, queue)
+    if legacy:
+        prepare = web_admin._prepare_import
+
+        async def prepare_inline(job):
+            running = await prepare(job)
+            part = await web_admin._import_part(running, 0)
+            source = await web_admin.storage.get_document(part.key + ":input")
+            rows = part.payload["progress"]
+            for row, value in zip(rows, source.payload["inputs"], strict=True):
+                row["input"] = value
+            await web_admin.storage.save_document(
+                replace(part, payload={"rows": rows}), expected_revision=part.revision
+            )
+            await web_admin.storage.delete_document(source.key, expected_revision=source.revision)
+            return running
+
+        monkeypatch.setattr(web_admin, "_prepare_import", prepare_inline)
+
     entered = asyncio.Event()
     calls = []
 
@@ -318,6 +340,9 @@ async def test_interruption_audits_the_commit_without_replaying_an_unconfirmed_w
     assert report.content.decode("utf-8-sig").splitlines()[1:] == ["2,409"]
     assert calls == ["first", "second"]
     assert (await adapter.list(model, Query())).total == (2 if committed else 1)
+    assert "Write interrupted" in (await import_client.get(url + "/results")).text
+    (result,) = await web_admin.storage.documents("bulk-rows:" + url.split("/")[-1])
+    assert all("input" not in row for row in result.payload["rows" if legacy else "progress"])
 
 
 async def test_import_retries_only_remaining_failures_across_three_batches(
@@ -340,13 +365,20 @@ async def test_import_retries_only_remaining_failures_across_three_batches(
 
     web_admin.hooks = OperationHooks(before_write=transient)
     await web_admin.run_bulk_job(queue.pop())
+
+    async def retained_inputs():
+        parts = await web_admin.storage.documents("bulk-rows:" + url.split("/")[-1])
+        return sum(value is not None for part in parts for value in part.payload.get("inputs", []))
+
     first = await jobs.progress(import_client, url)
+    assert await retained_inputs() == 3
     assert first["succeeded"] == 101 and first["failed"] == 3 and calls == names
     calls.clear()
     failing = {names[56]}
     await jobs.command(import_client, url, csrf(page), "retry")
     await web_admin.run_bulk_job(queue.pop())
     second = await jobs.progress(import_client, url)
+    assert await retained_inputs() == 1
     assert second["succeeded"] == 103 and second["failed"] == 1
     assert calls == [names[0], names[56], names[103]]
     report = await import_client.get(url + "/errors.csv")
@@ -356,6 +388,7 @@ async def test_import_retries_only_remaining_failures_across_three_batches(
     await jobs.command(import_client, url, csrf(page), "retry")
     await web_admin.run_bulk_job(queue.pop())
     final = await jobs.progress(import_client, url)
+    assert await retained_inputs() == 0
     assert final["succeeded"] == final["total"] == 104 and final["failed"] == 0
     assert "retry" not in final["controls"] and calls == [names[56]]
     assert (await adapter.list(model, Query())).total == 104
@@ -550,3 +583,259 @@ async def test_failure_before_related_create_allows_next_row_to_create_a_shared_
     updated, people = orders.snapshot(sessions)
     assert attempts == 2 and len(people) == len(customers) + 1 and len(updated) == len(initial) + 2
     assert {item.customer_id for item in updated[-2:]} == {people[-1].id}
+
+
+def test_full_import_batch_fits_the_store_even_for_json_control_characters():
+    cells = ["\x01" * (_MAX_TEXT // (_BATCH * _MAX_COLUMNS))] * _MAX_COLUMNS
+    rows, inputs = _batch_rows((index, cells, True, "a" * 64) for index in range(_BATCH))
+    for payload in ({"inputs": inputs}, {"progress": rows}):
+        assert len(json.dumps(payload, ensure_ascii=False).encode()) <= MAX_DOCUMENT_BYTES
+
+
+async def test_import_persists_cells_once_and_checkpoints_every_insert(
+    import_client, web_admin, queue, monkeypatch
+):
+    web_admin.configure("items", options=replace(uploads.OPTIONS, import_fields=("name", "note")))
+    note = "🌐" * 200
+    content = "items.id,items.name,items.note\n" + "".join(
+        f",product-{index},{note}\n" for index in range(_BATCH)
+    )
+    page = await uploads.preview(import_client, content, create="true")
+    url = await approve(import_client, page, queue)
+    identifier = queue.pop()
+    kind = "bulk-rows:" + identifier
+    save = web_admin.storage.save_document
+    input_sizes, progress_sizes, in_flight = [], [], []
+
+    async def measure(document, *, expected_revision=0):
+        if document.kind == kind:
+            size = len(json.dumps(document.payload, ensure_ascii=False).encode())
+            if "inputs" in document.payload:
+                input_sizes.append(size)
+            else:
+                progress_sizes.append(size)
+                in_flight.extend(
+                    row["number"]
+                    for row in document.payload["progress"]
+                    if "attempt" in row and "status" not in row
+                )
+        return await save(document, expected_revision=expected_revision)
+
+    monkeypatch.setattr(web_admin.storage, "save_document", measure)
+    await web_admin.run_bulk_job(identifier)
+    assert (await jobs.progress(import_client, url))["succeeded"] == _BATCH
+    assert in_flight == list(range(2, _BATCH + 2))
+    (size,) = input_sizes
+    # In the previous layout the cells alone were written at least 25 times
+    # over this uniformly sized, progressively shrinking 50-row batch.
+    assert sum(progress_sizes) + size < size * _BATCH // 8
+    (result,) = await web_admin.storage.documents(kind)
+    assert "progress" in result.payload
+
+
+@pytest.mark.parametrize("command", ["resume", "cancel"])
+async def test_import_interrupted_between_input_and_progress_inserts(
+    import_client, web_admin, web_backend, queue, monkeypatch, command
+):
+    adapter, model = web_backend
+    review, key = await update_count(import_client, web_backend)
+    url = await approve(import_client, review, queue)
+    identifier = queue.pop()
+    save = web_admin.storage.save_document
+
+    async def interrupt(document, *, expected_revision=0):
+        if "progress" in document.payload:
+            raise StorageError()
+        return await save(document, expected_revision=expected_revision)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(web_admin.storage, "save_document", interrupt)
+        await web_admin.run_bulk_job(identifier)
+    job = await web_admin.storage.get_document(job_key(identifier))
+    assert job.payload["status"] == "stopped" and job.payload["source"]
+    (source,) = await web_admin.storage.documents(part_kind(job))
+    assert "inputs" in source.payload
+    await jobs.command(import_client, url, csrf(review), command)
+    if command == "resume":
+        await web_admin.run_bulk_job(queue.pop())
+        assert (await jobs.progress(import_client, url))["succeeded"] == 1
+        assert (await adapter.get(model, key))["count"] == 9
+    else:
+        await web_admin._close_jobs()
+        assert (await jobs.progress(import_client, url))["status"] == "cancelled"
+        assert not await web_admin.storage.documents(part_kind(job))
+        assert (await adapter.get(model, key))["count"] == 7
+    assert not (await web_admin.storage.get_document(job.key)).payload.get("source")
+    assert not await web_admin.storage.get_document(source.key)
+
+
+@pytest.mark.parametrize("deleted", [False, True])
+async def test_import_resumes_after_input_cleanup_failure_without_replaying_insert(
+    import_client, web_admin, web_backend, queue, monkeypatch, deleted
+):
+    adapter, model = web_backend
+    web_admin.configure("items", options=replace(uploads.OPTIONS, import_fields=("name",)))
+    page = await uploads.preview(import_client, "items.id,items.name\n,created", create="true")
+    url = await approve(import_client, page, queue)
+    identifier = queue.pop()
+    source = f"bulk-rows:{identifier}:0:input"
+    delete = web_admin.storage.delete_document
+
+    async def interrupt(key, *, expected_revision):
+        if key != source or deleted:
+            await delete(key, expected_revision=expected_revision)
+        if key == source:
+            raise StorageError()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(web_admin.storage, "delete_document", interrupt)
+        await web_admin.run_bulk_job(identifier)
+    assert (await jobs.progress(import_client, url))["status"] == "stopped"
+    assert (await adapter.list(model, Query())).total == 1
+    await jobs.command(import_client, url, csrf(page), "resume")
+    await web_admin.run_bulk_job(queue.pop())
+    final = await jobs.progress(import_client, url)
+    assert final["succeeded"] == 1 and not final["failed"]
+    assert len((await web_admin.storage.activities(action="create")).events) == 1
+    assert not await web_admin.storage.get_document(source)
+
+
+@pytest.mark.parametrize("command", ["resume", "cancel"])
+async def test_superseded_worker_cannot_restore_cleaned_import_inputs(
+    import_client, web_admin, web_backend, queue, monkeypatch, command
+):
+    from quite_admin._admin import worker
+
+    adapter, model = web_backend
+    clock = 1000
+    monkeypatch.setattr(worker, "time", lambda: clock)
+    review, key = await update_count(import_client, web_backend)
+    url = await approve(import_client, review, queue)
+    identifier = queue.pop()
+    entered, release = asyncio.Event(), asyncio.Event()
+    save = web_admin.storage.save_document
+    source = f"bulk-rows:{identifier}:0:input"
+
+    async def hold_first_input(document, *, expected_revision=0):
+        if document.key == source and not entered.is_set():
+            entered.set()
+            await release.wait()
+        return await save(document, expected_revision=expected_revision)
+
+    monkeypatch.setattr(web_admin.storage, "save_document", hold_first_input)
+    async with asyncio.timeout(15), asyncio.TaskGroup() as workers:
+        workers.create_task(web_admin.run_bulk_job(identifier))
+        await entered.wait()
+        clock += worker._LEASE + 1
+        await jobs.command(import_client, url, csrf(review), command)
+        if command == "resume":
+            await web_admin.run_bulk_job(queue.pop())
+        else:
+            await web_admin._close_jobs()
+        release.set()
+    final = await jobs.progress(import_client, url)
+    assert final["status"] == ("completed" if command == "resume" else "cancelled")
+    assert (await adapter.get(model, key))["count"] == (9 if command == "resume" else 7)
+    assert not await web_admin.storage.get_document(source)
+
+
+async def test_import_never_uses_another_owners_inputs(
+    import_client, web_admin, web_backend, queue, monkeypatch
+):
+    adapter, model = web_backend
+    review, key = await update_count(import_client, web_backend)
+    url = await approve(import_client, review, queue)
+    identifier = queue.pop()
+    read = web_admin.storage.get_document
+
+    async def mismatch(document_key):
+        document = await read(document_key)
+        if document and "inputs" in document.payload:
+            return replace(document, owner="other")
+        return document
+
+    with monkeypatch.context() as patch:
+        patch.setattr(web_admin.storage, "get_document", mismatch)
+        await web_admin.run_bulk_job(identifier)
+    assert (await jobs.progress(import_client, url))["status"] == "stopped"
+    assert (await adapter.get(model, key))["count"] == 7
+    await jobs.command(import_client, url, csrf(review), "resume")
+    await web_admin.run_bulk_job(queue.pop())
+    assert (await jobs.progress(import_client, url))["succeeded"] == 1
+
+
+@pytest.mark.parametrize("section", ["inputs", "progress"])
+async def test_current_worker_can_finish_when_expired_worker_wins_insert(
+    import_client, web_admin, web_backend, queue, monkeypatch, section
+):
+    from quite_admin._admin import worker
+
+    clock = 1000
+    monkeypatch.setattr(worker, "time", lambda: clock)
+    review, key = await update_count(import_client, web_backend)
+    url = await approve(import_client, review, queue)
+    identifier = queue.pop()
+    save = web_admin.storage.save_document
+    first, second = asyncio.Event(), asyncio.Event()
+
+    async def cross_inserts(document, *, expected_revision=0):
+        if section in document.payload and not expected_revision:
+            if not first.is_set():
+                first.set()
+                await second.wait()
+            else:
+                second.set()
+                await previous
+        return await save(document, expected_revision=expected_revision)
+
+    monkeypatch.setattr(web_admin.storage, "save_document", cross_inserts)
+    async with asyncio.timeout(15), asyncio.TaskGroup() as workers:
+        previous = workers.create_task(web_admin.run_bulk_job(identifier))
+        await first.wait()
+        clock += worker._LEASE + 1
+        await jobs.command(import_client, url, csrf(review), "resume")
+        await web_admin.run_bulk_job(queue.pop())
+    final = await jobs.progress(import_client, url)
+    assert final["status"] == "completed" and final["succeeded"] == 1
+    adapter, model = web_backend
+    assert (await adapter.get(model, key))["count"] == 9
+    assert len((await web_admin.storage.activities(action="edit")).events) == 1
+
+
+@pytest.mark.parametrize("remove", [True, False])
+async def test_import_cancellation_cleans_other_parts_after_concurrent_cleanup(
+    import_client, web_admin, web_backend, queue, monkeypatch, remove
+):
+    review, _ = await update_count(import_client, web_backend)
+    url = await approve(import_client, review, queue)
+    identifier = queue.pop()
+    prepare = web_admin._prepare_import
+
+    async def pause_before_write(job):
+        await web_admin._control_job(job, "pause")
+        return await prepare(job)
+
+    monkeypatch.setattr(web_admin, "_prepare_import", pause_before_write)
+    await web_admin.run_bulk_job(identifier)
+    job = await web_admin.storage.get_document(job_key(identifier))
+    assert job.payload["status"] == "paused"
+    parts = await web_admin.storage.documents(part_kind(job))
+    assert len(parts) == 2
+    delete = web_admin.storage.delete_document
+    raced = False
+
+    async def race(key, *, expected_revision):
+        nonlocal raced
+        if not raced:
+            raced = True
+            if remove:
+                await delete(key, expected_revision=expected_revision)
+            else:
+                part = await web_admin.storage.get_document(key)
+                await web_admin.storage.save_document(part, expected_revision=expected_revision)
+        await delete(key, expected_revision=expected_revision)
+
+    monkeypatch.setattr(web_admin.storage, "delete_document", race)
+    await jobs.command(import_client, url, csrf(review), "cancel")
+    await web_admin._close_jobs()
+    assert raced and not await web_admin.storage.documents(part_kind(job))
