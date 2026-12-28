@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from functools import cache
 from typing import Any
 from urllib.parse import quote, urlencode
 
@@ -167,11 +168,15 @@ class ListingViews:
         for name, pair in filter_parameters.items():
             filters_by_field.setdefault(pair[0].name, []).append((name, pair))
 
+        @cache
+        def encoded_field(name):
+            return quote(name, safe="")
+
         def inline_endpoint(record, name, key=None):
             # Existing custom templates can still pass just the record and field.
             if key is None:
                 key = resource.schema.record_key(record)
-            return f"{base}{key}/inline/{quote(name, safe='')}"
+            return f"{base}{key}/inline/{encoded_field(name)}"
 
         row_keys = tuple(resource.schema.record_key(record) for record in result.records)
         export_columns = []
@@ -184,7 +189,7 @@ class ListingViews:
             "quite_admin/list.html",
             listing_page=True,
             simple=simple,
-            deferred_endpoint=lambda key, name: f"{base}{key}/field/{quote(name, safe='')}",
+            deferred_endpoint=lambda key, name: f"{base}{key}/field/{encoded_field(name)}",
             list_fragment=(
                 resource.options.partial_navigation
                 and request.headers.get("X-Quite-Admin-List") == "1"

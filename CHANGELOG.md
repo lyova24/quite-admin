@@ -1,7 +1,9 @@
 # Changelog
 
-## 0.11.3 — Unreleased
+## 0.11.4 — Unreleased
 
+- **0.11.4** Reuse translations and encoded link parameters while rendering a list,
+  including partial navigation and filters without JavaScript.
 - **0.11.3** Read XLSX rows and shared strings incrementally, avoiding a full worksheet
   tree. Check the entire first sheet before presenting a preview.
 - **0.11.2** Accelerate CSV exports and templates in compatible wheels. The Python and C

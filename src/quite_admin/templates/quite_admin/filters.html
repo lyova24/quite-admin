@@ -6,21 +6,22 @@
   <div class="filter-panel">
   {% if filter_errors %}<div class="alert" role="alert">{{ t('Please correct the highlighted filters.') }}{% if filter_errors.get('__all__') %}<p>{{ t(filter_errors['__all__']) }}</p>{% endif %}</div>{% endif %}
   <div class="filter-grid">
-  {% set labels = {'eq': 'Equals', 'ne': 'Does not equal', 'icontains': 'Contains', 'not_icontains': 'Does not contain', 'istartswith': 'Starts with', 'iendswith': 'Ends with', 'in': 'Is one of', 'on': 'On date', 'gt': 'Greater than', 'gte': 'At least', 'lt': 'Less than', 'lte': 'At most', 'is_null': 'Empty values', 'is_empty': 'Is empty text'} %}
+  {% set any_value = t('Any value') -%}
+  {% set labels = dict(filter_messages, is_null=t('Empty values'), is_empty=filter_messages.empty) %}
   {% for field in filter_fields %}{% set parameters = filters_by_field.get(field.name, ()) %}
   {% set state = namespace(open=false) %}{% for name, pair in parameters %}{% if filter_values.get(name) or filter_errors.get(name) %}{% set state.open=true %}{% endif %}{% endfor %}
   <details class="filter-field"{% if state.open %} open{% endif %}><summary>{{ field.label }}</summary>
     {% for name, pair in parameters %}{% set op = pair[1] %}
-    <label for="{{ name }}">{{ t(labels[op]) }}</label>
-    {% if op in ('is_null','is_empty') %}<select id="{{ name }}" name="{{ name }}"><option value="">{{ t('Any value') }}</option><option value="true"{% if filter_values.get(name) == 'true' %} selected{% endif %}>{{ t('Is NULL' if op == 'is_null' else 'Is empty text') }}</option>{% if op == 'is_null' or 'f.' ~ field.name ~ '.ne' in filter_parameters %}<option value="false"{% if filter_values.get(name) == 'false' %} selected{% endif %}>{{ t('Is not NULL' if op == 'is_null' else 'Is not empty text') }}</option>{% endif %}</select>
+    <label for="{{ name }}">{{ labels[op] }}</label>
+    {% if op in ('is_null','is_empty') %}<select id="{{ name }}" name="{{ name }}"><option value="">{{ any_value }}</option><option value="true"{% if filter_values.get(name) == 'true' %} selected{% endif %}>{{ filter_messages.null if op == 'is_null' else filter_messages.empty }}</option>{% if op == 'is_null' or 'f.' ~ field.name ~ '.ne' in filter_parameters %}<option value="false"{% if filter_values.get(name) == 'false' %} selected{% endif %}>{{ filter_messages.not_null if op == 'is_null' else filter_messages.not_empty }}</option>{% endif %}</select>
     {% elif op == 'in' %}<textarea id="{{ name }}" name="{{ name }}" rows="2" maxlength="8192" placeholder='["open", "done"]'>{{ filter_values.get(name, '') }}</textarea>
-    {% elif (field.kind == 'boolean' or field.choices) and op in ('eq','ne') %}<select id="{{ name }}" name="{{ name }}"><option value="">{{ t('Any value') }}</option>{{ field_options(field, filter_values.get(name)) }}</select>
+    {% elif (field.kind == 'boolean' or field.choices) and op in ('eq','ne') %}<select id="{{ name }}" name="{{ name }}"><option value="">{{ any_value }}</option>{{ field_options(field, filter_values.get(name)) }}</select>
     {% else %}<input id="{{ name }}" name="{{ name }}" type="{{ 'date' if field.kind == 'date' else 'text' }}" value="{{ filter_values.get(name, '') }}" maxlength="500"{% if op == 'on' %} placeholder="2026-11-01T00:00:00+03:00"{% endif %}{{ field_attributes('error-' ~ name if filter_errors.get(name) else '', filter_errors.get(name)) }}>{% endif %}
     {% if filter_errors.get(name) %}<p class="field-error" id="error-{{ name }}">{{ t(filter_errors[name]) }}</p>{% endif %}
     {% endfor %}
   </details>
   {% endfor %}
-  {% for editor in relation_filters %}<div class="filter-field"><label for="filter-relation-{{ editor.relation.name }}">{{ editor.relation.label }}</label><select id="filter-relation-{{ editor.relation.name }}" name="r.{{ editor.relation.name }}"><option value="">{{ t('Any value') }}</option>{% for key,label in editor.choices %}<option value="{{ key }}" selected>{{ label }}</option>{% endfor %}</select></div>{% endfor %}
+  {% for editor in relation_filters %}<div class="filter-field"><label for="filter-relation-{{ editor.relation.name }}">{{ editor.relation.label }}</label><select id="filter-relation-{{ editor.relation.name }}" name="r.{{ editor.relation.name }}"><option value="">{{ any_value }}</option>{% for key,label in editor.choices %}<option value="{{ key }}" selected>{{ label }}</option>{% endfor %}</select></div>{% endfor %}
   </div>
   <div class="button-group filter-footer"><button class="button primary" type="submit">{{ t('Apply filters') }}</button><a class="button secondary" href="{{ clear_filters_url }}">{{ t('Clear all') }}</a></div>
   </div>

@@ -14,6 +14,8 @@ from .._display import display_kind, display_value
 from .assets import asset_integrity, script_names
 from .web import STATIC_DIR, TEMPLATE_API_VERSION
 
+_RETURN_QUERY = "quite_admin.return_query"
+
 
 def _navigation_context(resources, url, gettext):
     """Describe already-authorized resources without reading their records."""
@@ -42,15 +44,20 @@ def _navigation_context(resources, url, gettext):
 
 class Rendering:
     @staticmethod
-    def _with_return(path, return_to):
-        return (
-            path + ("&" if "?" in path else "?") + urlencode({"return_to": return_to})
-            if return_to
-            else path
-        )
+    def _with_return(path, return_to, *, request=None):
+        if not return_to:
+            return path
+        # Row, delete and foreign-key links share the same encoded list query.
+        # Keep only its encoding in this request, never the authorization decision.
+        cached = request.scope.get(_RETURN_QUERY) if request is not None else None
+        if cached is None or cached[0] != return_to:
+            cached = (return_to, urlencode({"return_to": return_to}))
+            if request is not None:
+                request.scope[_RETURN_QUERY] = cached
+        return path + ("&" if "?" in path else "?") + cached[1]
 
     def _navigation_url(self, request, path, return_to=None):
-        return self._with_return(self._url(request, path), return_to)
+        return self._with_return(self._url(request, path), return_to, request=request)
 
     async def _return_context(self, request):
         """Accept only an authorized listing inside this admin mount as a return target."""
@@ -113,7 +120,7 @@ class Rendering:
                 if item.name in resource.options.fields
                 and display_kind(resource.options.fields[item.name]) != "text"
             }
-            if resource is not None
+            if resource is not None and resource.options.fields
             else {}
         )
         if display_fields and template in {"quite_admin/list.html", "quite_admin/form.html"}:

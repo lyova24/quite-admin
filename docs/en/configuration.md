@@ -370,6 +370,10 @@ admin.configure(
   and pagination without loading the sidebar again. Each request still checks permissions.
   Back and Forward work with the list URL. Ordinary links and forms work without JavaScript.
 
+Full pages and partial updates reuse translated labels and encoded link parameters
+within one request. This optimization works with the default list settings too.
+Each new request checks access and builds links for the current filters.
+
 All built-in adapters support these settings. A custom adapter needs
 [`list_slice` for numbered pages without totals](custom-adapters.md).
 These options reduce work per page. Sorting by an unindexed field may still require

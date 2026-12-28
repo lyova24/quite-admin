@@ -1,6 +1,7 @@
 import re
 from collections import Counter
 from dataclasses import replace
+from urllib.parse import urlencode
 
 import pytest
 from fastapi import FastAPI
@@ -9,6 +10,7 @@ from litestar import Litestar
 
 from quite_admin import Admin, FieldOptions, ModelOptions, ModelSchema
 from quite_admin import filters as list_filters
+from quite_admin._admin import listing, rendering
 
 from .helpers import login
 
@@ -78,6 +80,63 @@ async def test_list_prepares_label_fields_once_and_formats_each_row_once(
                 for field in ("name", "active", "note"):
                     assert f'{PATH}{token}/inline/{field}"' in row
         assert counts[0] == counts[1]
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "litestar"])
+async def test_list_prepares_translations_and_link_parameters_per_request(
+    web_admin, web_backend, monkeypatch, framework
+):
+    adapter, model = web_backend
+    for index in range(3):
+        await adapter.create(model, {"name": f"A&B {index}"})
+    web_admin.configure(
+        "items",
+        options=ModelOptions(
+            exclude=("internal",),
+            list_fields=("id", "name", "note", "active"),
+            deferred_fields=("note",),
+            partial_navigation=True,
+        ),
+    )
+    calls = Counter()
+    translate = web_admin.gettext
+    quote = listing.quote
+
+    def gettext(message, **values):
+        if message in ("Open record", "Edit field", "Show value", "Equals"):
+            calls[message] += 1
+            return f"<{message}>"
+        return translate(message, **values)
+
+    def encode(params):
+        calls["return_to"] += 1
+        return urlencode(params)
+
+    def encode_field(name, **kwargs):
+        calls[name] += 1
+        return quote(name, **kwargs)
+
+    monkeypatch.setattr(web_admin, "gettext", gettext)
+    monkeypatch.setattr(rendering, "urlencode", encode)
+    monkeypatch.setattr(listing, "quote", encode_field)
+    async with mounted(web_admin, framework) as client:
+        await login(client, PREFIX)
+        for limit in (1, 3, 1):
+            calls.clear()
+            source = PATH + "?" + urlencode({"q": "A&B", "limit": limit})
+            headers = {"X-Quite-Admin-List": "1"} if limit == 3 else {}
+            page = await client.get(source, headers=headers)
+            assert page.status_code == 200
+            assert calls["return_to"] == calls["name"] == calls["note"] == calls["active"] == 1
+            assert calls["Open record"] == calls["Edit field"] == calls["Show value"] == 1
+            assert calls["Equals"] == 1
+            body = page.text.split("<tbody>")[1].split("</tbody>")[0]
+            assert body.count("?" + urlencode({"return_to": source}) + '"') == 3 * limit
+            assert body.count('aria-label="&lt;Open record&gt;: ') == limit
+            assert body.count('aria-label="&lt;Edit field&gt;: ') == limit
+            assert body.count(">&lt;Show value&gt;</a>") == limit
+            if not headers:
+                assert '<label for="f.name.eq">&lt;Equals&gt;</label>' in page.text
 
 
 @pytest.mark.parametrize("framework", ["fastapi", "litestar"])
@@ -153,11 +212,15 @@ async def test_label_fallback_and_existing_custom_template_context(
     templates.mkdir()
     (templates / "list.html").write_text(
         "{% set row = result.records[0] %}{{ resource.record_label(row) }}|"
-        "{{ inline_endpoint(row, 'active') }}|{{ filter_parameters['f.active.eq'][1] }}"
+        "{{ inline_endpoint(row, 'active') }}|{{ filter_parameters['f.active.eq'][1] }}|"
+        "{{ navigation_url('/models/items/?limit=1') }}"
     )
     admin.templates.env.cache.clear()
     async with mounted(admin, framework) as client:
         await login(client, PREFIX)
         page = await client.get(PATH)
-        assert page.text == f"Samples|{PATH}{token}/inline/active|eq"
+        assert page.text == (
+            f"Samples|{PATH}{token}/inline/active|eq|{PATH}?limit=1&amp;"
+            + urlencode({"return_to": PATH})
+        )
     await admin.aclose()
