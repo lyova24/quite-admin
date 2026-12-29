@@ -1,8 +1,5 @@
 # Add to an existing app
 
-Already have models and an application? This guide connects them to quite-admin.
-For a complete runnable application, start with [your first admin](first-app.md).
-
 Use CPython **3.11–3.15** and your existing application, database and models.
 Install quite-admin from PyPI into your application's virtual environment:
 
@@ -66,6 +63,12 @@ Python ORM hooks and service rules require a native or service adapter. Review
 [default secret/service field protection](configuration.md) and the
 [database compatibility matrix](data-safety.md) before exposing tables.
 
+## Verify the connection {#run-the-sample-application}
+
+Open `/admin/` in your application. Sign in, choose **Table list** and open one of
+your models. If a table is missing, check that you imported its model before startup
+and connected the [right adapter](integration.md).
+
 ## See the interface
 
 [![Record list](../assets/screenshots/products.png)](../assets/screenshots/products.png)
@@ -81,28 +84,6 @@ field example shows the same page with a protected registration date.
 
 [See the interface tour](interface-tour.md) for sign-in, calendars and the activity journal.
 
-## Run the sample application
-
-```bash
-uv sync --locked --python 3.15
-QUITE_ADMIN_PASSWORD='local-demo-only' uv run uvicorn examples.fastapi_app:app --reload
-# Or use examples.litestar_app:app.
-```
-
-Open [localhost:8000/admin/](http://localhost:8000/admin/) and sign in with
-`admin` / `local-demo-only`. This creates an isolated sample SQLite database;
-`QUITE_ADMIN_DEMO_DB` can select a different path. Use uv 0.13.6+ to download stable
-Python 3.15. The Python package does not need Node.js; only documentation builds do.
-
-Use **Table list** on Home or **Find a table** to open Schedules, Field samples,
-Folders, Regional prices, Price alerts, Reference rates and Demo accounts. These
-fictional tables cover field types, all four relationship cardinalities, composite keys,
-read-only data, actions and Python account services; Demo accounts are separate from
-admin sign-in. This sample opts into an optional walkthrough after sign-in; choose
-**Start tour** to begin or **Not now** to decline. Existing sample databases gain the new
-tables without replacing original records. See the [interface tour](interface-tour.md) for the scenarios and
-[browser demo coverage](browser-demo.md) for server-only features.
-
 ## Storage and deployment
 
 Use the [deployment guide](deployment.md) when moving beyond local development.
@@ -111,8 +92,7 @@ The admin initializes its own `.quite-admin/state.sqlite3` service store. Use a 
 writable directory or configure `storage` / `QUITE_ADMIN_STORAGE_URL` for containers and
 replicas. The library's history defaults to committed writes (`history_level="changes"`);
 choose `"audit"` or `"all"` for more events, or `history_enabled=False` to disable it.
-The sample application explicitly selects `"audit"`, so you can also inspect authentication,
-exports and failed writes. See [storage, backups and recording levels](storage.md).
+See [storage, backups and recording levels](storage.md).
 
 For HTTPS deployment, keep `secure_cookies=True`, share a stable secret across workers,
 review discovered tables and permissions, and keep the host's database startup/shutdown.

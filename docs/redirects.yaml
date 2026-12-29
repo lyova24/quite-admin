@@ -1,0 +1,5 @@
+files:
+  - from: en/first-app.html
+    to: en/quickstart.html
+  - from: ru/first-app.html
+    to: ru/quickstart.html

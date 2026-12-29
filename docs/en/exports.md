@@ -109,10 +109,9 @@ including rows outside the current list filters.
 
 ### Download a template and review changes
 
-1. Open **Products → Import data** in the [browser demo](browser-demo.md) or
-   [local application](quickstart.md#run-the-sample-application). Choose **CSV template**
-   or **XLSX template**. The file contains just the header row with visible key columns
-   and allowed fields.
+1. Open **Products → Import data** in the [browser demo](browser-demo.md).
+   Choose **CSV template** or **XLSX template**. The file contains just the header
+   row with visible key columns and allowed fields.
 2. **Every header must start with the table slug and a dot.** Keep all primary key
    columns of the main table and at least one other column. For a price update, keep
    only `products.id` and `products.price`. Use a decimal point for prices and

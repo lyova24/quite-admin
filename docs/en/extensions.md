@@ -167,11 +167,9 @@ unnecessary, and they add no record-page buttons or single-record action endpoin
 With auto-discovery, use `admin.configure("products", options=...)` instead. Options
 replace the table's whole configuration; retain any existing field or permission settings.
 
-Try this action in the [local FastAPI/Litestar example](quickstart.md#run-the-sample-application):
-open Products, select two active products, choose **Deactivate products**, continue and
-confirm. Both Active values become false and the result reports two successes. The handler
-lives in [examples/common.py](https://github.com/lyova24/quite-admin/blob/master/examples/common.py).
-The [browser demo](browser-demo.md) simulates bulk actions locally without Python handlers.
+In the [browser demo](browser-demo.md), open **Products** and select two active products.
+Choose **Bulk actions → Deactivate products** and confirm the selection. Both products
+become inactive. The demo applies these changes in your browser without calling a Python handler.
 
 To share a handler between a record-page button and the list, keep using `actions`
 with `bulk=True`:
@@ -220,9 +218,8 @@ The default is `False`. Use a window-capable adapter whose `list_window`,
 `list` and `get` methods enforce the same access rules. The built-in adapters
 support keyset reads even when the list uses numbered pages.
 
-The [local example](quickstart.md#run-the-sample-application) enables this option
-for Products. To allow just deactivation across pages in your own application,
-reuse the handler above and disable bulk deletion.
+To allow only deactivation across pages in Products, reuse the handler above
+and disable bulk deletion.
 
 ```python
 admin.register(Product, adapter=adapter, options=ModelOptions(

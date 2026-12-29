@@ -277,14 +277,27 @@ test('Pages deploys the selected CI artifact without rebuilding or testing it', 
   assert.equal(download.with.name, 'quite-admin-docs');
   assert.equal(download.with['run-id'], '${{ needs.verify.outputs.ci-run-id }}');
   assert.ok(download.with['github-token']);
+  const upload = steps.find(step => step.uses?.startsWith('actions/upload-pages-artifact@'));
+  assert.ok(download.with.path);
+  assert.equal(upload.with.path, download.with.path);
   assert.ok(!steps.some(step => step.run));
   assert.deepEqual(pages.jobs.deploy.needs, 'prepare');
 
   const ci = workflow('ci.yml');
   assert.deepEqual(ci.on.push.branches, ['**']);
   assert.ok(!('workflow_call' in ci.on));
-  const artifact = workflow('docs.yml').jobs.docs.steps
-    .find(step => step.uses?.startsWith('actions/upload-artifact@'));
+});
+
+test('documentation CI builds and tests the complete site before uploading it for Pages', () => {
+  const {steps} = workflow('docs.yml').jobs.docs;
+  const artifact = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
+  const required = ['npm run docs:build', 'npm run demo:build', 'node site/build.mjs', 'npm --prefix site test'];
+  const checks = steps.slice(0, steps.indexOf(artifact)).filter(step => required.includes(step.run));
+  assert.deepEqual(checks.map(step => step.run), required);
+  assert.ok(checks.every(step => !step.if && !step['continue-on-error']));
+  assert.equal(artifact.with.name, docs.name);
+  assert.equal(artifact.with.path, 'site/dist');
+  assert.equal(artifact.with['if-no-files-found'], 'error');
   assert.equal(artifact.with['include-hidden-files'], true, 'Keep .nojekyll in the CI artifact');
 });
 
@@ -332,11 +345,20 @@ test('docs-only master updates can publish without changing the package or its t
   assert.equal(await checkDocsDeployment({...options, context, sha}), true);
 });
 
+test('the site and its documentation tooling can publish without a package release', async () => {
+  const paths = ['site/package.json', 'site/build.mjs', 'site/site.test.mjs', 'site/public/demo/entry.js',
+    'site/public/assets/social-ru.png', 'docs/redirects.yaml', '.github/workflows/docs.yml',
+    'scripts/check-docs.mjs', 'scripts/select-ci.cjs', 'tests/test_examples.py'];
+  assert.equal(await checkDocsDeployment({...docsDeploymentClient({paths}), context, sha}), true);
+});
+
 test('runtime, demo, package and unrelated tooling changes require the release route', async () => {
   for (const path of ['src/quite_admin/admin.py', 'demo/app.js', 'pyproject.toml', 'uv.lock',
     'package.json', 'package-lock.json', 'scripts/build_demo.py', 'scripts/other.py',
+    'site-tools/build.js', 'examples/quickstart.py', 'scripts/check-ci.cjs', 'scripts/ci-ready.cjs',
+    '.github/workflows/ci.yml', '.github/workflows/distributions.yml',
     'tests/test_admin.py', '.github/workflows/release.yml', '.github/workflows/pypi.yml']) {
-    const options = docsDeploymentClient({paths: ['docs/en/interface.md', path]});
+    const options = docsDeploymentClient({paths: ['site/home.mjs', 'docs/en/interface.md', path]});
     assert.equal(await checkDocsDeployment({...options, context, sha}), false, path);
   }
   assert.equal(await checkDocsDeployment({...docsDeploymentClient({paths: []}), context, sha}), false);
@@ -397,6 +419,8 @@ test('local release-to-head diff checks every file and both sides of a runtime r
     git(['config', 'user.name', 'Documentation checks']);
     mkdirSync(path.join(directory, 'src'));
     mkdirSync(path.join(directory, 'docs'));
+    mkdirSync(path.join(directory, 'site'));
+    writeFileSync(path.join(directory, 'site/home.mjs'), 'export const title = "Docs";\n');
     writeFileSync(path.join(directory, 'src/runtime.py'), 'runtime = True\n');
     writeFileSync(path.join(directory, 'docs/old.png'), 'old screenshot\n');
     git(['add', '.']);
@@ -412,12 +436,19 @@ test('local release-to-head diff checks every file and both sides of a runtime r
     assert.equal(await checkDocsDeployment({
       ...docsDeploymentClient({master: docsSha}), git, context, sha: docsSha,
     }), true);
-    git(['mv', 'src/runtime.py', 'docs/runtime.py']);
-    git(['commit', '--quiet', '-m', 'move a runtime file into docs']);
-    const renamedSha = git(['rev-parse', 'HEAD']).toString().trim();
-    assert.equal(await checkDocsDeployment({
-      ...docsDeploymentClient({master: renamedSha}), git, context, sha: renamedSha,
-    }), false);
+    for (const [from, to] of [
+      ['src/runtime.py', 'docs/runtime.py'],
+      ['src/runtime.py', 'site/runtime.py'],
+      ['site/home.mjs', 'src/home.mjs'],
+    ]) {
+      git(['checkout', '--quiet', '--detach', docsSha]);
+      git(['mv', from, to]);
+      git(['commit', '--quiet', '-m', 'rename across the documentation boundary']);
+      const renamedSha = git(['rev-parse', 'HEAD']).toString().trim();
+      assert.equal(await checkDocsDeployment({
+        ...docsDeploymentClient({master: renamedSha}), git, context, sha: renamedSha,
+      }), false, `${from} -> ${to}`);
+    }
   } finally {
     rmSync(directory, {recursive: true, force: true});
   }
@@ -464,6 +495,7 @@ test('documentation, Python, UI, browser tests and dependency changes select the
   const cases = [
     [['docs/en/releases.md', 'docs/ru/releases.md', 'README.md'], ['docs']],
     [['docs/_assets/script/quite-admin-theme.js'], ['docs']],
+    [['site/build.mjs', 'site/public/demo/entry.js', 'site/site.test.mjs'], ['docs']],
     [['scripts/prepare-pages.mjs'], ['docs']],
     [['pyproject.toml'], [...runtime, 'security', 'python-audit']],
     [['uv.lock'], [...runtime, 'security', 'python-audit']],
@@ -699,7 +731,6 @@ test('workflow routing matches the selection plan and release gate waits for all
   assert.deepEqual(workflow('release.yml').on.push.tags, ['v*']);
   assert.ok(ci.jobs.metadata.steps.some(step => step.run === 'python scripts/check_release.py'));
   assert.ok(workflow('javascript.yml').jobs.javascript.steps.some(step => step.run === 'node --test tests/ci.test.cjs'));
-  assert.ok(workflow('docs.yml').jobs.docs.steps.some(step => step.run === 'npm run demo:build'));
   for (const audit of audits) {
     assert.equal(ci.jobs.security.with[audit], '${{ needs.changes.outputs.' + audit + " == 'true' }}");
   }

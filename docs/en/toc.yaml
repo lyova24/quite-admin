@@ -9,8 +9,6 @@ items:
     href: index.md
   - name: Getting started
     items:
-      - name: Your first admin
-        href: first-app.md
       - name: Add to an existing app
         href: quickstart.md
       - name: Try the browser demo

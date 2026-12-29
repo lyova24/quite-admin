@@ -14,9 +14,9 @@ Automatically discover tables and forms without writing a separate admin class
 for every model. Edit related records, inspect before/after history and export data
 from the same interface. No additional Pydantic schemas or DTOs are required.
 
-[Try the browser demo](https://lyova24.github.io/quite-admin/demo/) · [Run your first app](https://lyova24.github.io/quite-admin/en/first-app.html) · [Connect an existing app](https://lyova24.github.io/quite-admin/en/quickstart.html)
+[Try the browser demo](https://quiteadmin.pro/demo/en.html) · [Connect an existing app](https://quiteadmin.pro/en/quickstart.html)
 
-[English documentation](https://lyova24.github.io/quite-admin/en/index.html) · [Документация на русском](https://lyova24.github.io/quite-admin/ru/index.html)
+[English documentation](https://quiteadmin.pro/en/index.html) · [Документация на русском](https://quiteadmin.pro/ru/index.html)
 
 Supports **CPython 3.11–3.15**. MIT licensed.
 
@@ -54,38 +54,23 @@ run the app and open `/admin/`. Sign in as `admin` with the configured password.
 For Litestar, replace the last line with `admin.mount_litestar(app)`.
 
 Your application keeps its database lifecycle and migrations. See the
-[quickstart](https://lyova24.github.io/quite-admin/en/quickstart.html) and
-[deployment guide](https://lyova24.github.io/quite-admin/en/deployment.html).
+[quickstart](https://quiteadmin.pro/en/quickstart.html) and
+[deployment guide](https://quiteadmin.pro/en/deployment.html).
 
-[![quite-admin record list](https://raw.githubusercontent.com/lyova24/quite-admin/master/docs/assets/screenshots/products.png)](https://lyova24.github.io/quite-admin/demo/)
+[![quite-admin record list](https://raw.githubusercontent.com/lyova24/quite-admin/master/docs/assets/screenshots/products.png)](https://quiteadmin.pro/demo/en.html)
 
-## Try a complete application
+## Try the browser demo
 
-The [single-file example](https://github.com/lyova24/quite-admin/blob/master/examples/quickstart.py)
-includes **Customers → Orders → Order items**, sign-in and persistent SQLite data.
-Download it and run with uv; its dependency header installs the packages automatically:
-
-```bash
-curl -fsSLo quickstart.py https://raw.githubusercontent.com/lyova24/quite-admin/master/examples/quickstart.py
-QUITE_ADMIN_PASSWORD='local-demo-only' uv run --script quickstart.py
-```
-
-Open [localhost:8000/admin/](http://localhost:8000/admin/), sign in with
-`admin` / `local-demo-only`, change an order and inspect **Activity history**.
-No repository checkout or Node.js is needed.
-[Step-by-step walkthrough and pip alternative](https://lyova24.github.io/quite-admin/en/first-app.html).
-
-To explore without running Python, open the
-[browser demo](https://lyova24.github.io/quite-admin/demo/) with `admin` / `admin`.
+Open the [browser demo](https://quiteadmin.pro/demo/en.html) without signing in.
 Its fictional data stays in your browser.
-[See the interface tour](https://lyova24.github.io/quite-admin/en/interface-tour.html).
+[See the interface tour](https://quiteadmin.pro/en/interface-tour.html).
 
 ## What you get
 
 - Authenticated CRUD with automatic forms, search, sorting and typed filters.
 - Inline cell editing and atomic one-to-one, one-to-many and many-to-many relationship editing.
 - CSV/XLSX export with column selection, filters and related-table data.
-- [Activity history](https://lyova24.github.io/quite-admin/en/storage.html) with before/after
+- [Activity history](https://quiteadmin.pro/en/storage.html) with before/after
   field values, user and table filters, configurable recording levels and storage.
 - Automatic stale-edit detection, field permissions and server-side write validation.
 - Count-free cursor pagination, SQL read deadlines and configurable read concurrency.
@@ -103,44 +88,38 @@ GINO needs a separate environment from SQLAlchemy 2.x.
 **SQL reflection** discovers existing SQL tables without importing ORM models.
 The **custom adapter API** can connect another data source or route writes through
 your application's services.
-[Integration guide](https://lyova24.github.io/quite-admin/en/integration.html) · [Custom adapters](https://lyova24.github.io/quite-admin/en/custom-adapters.html).
+[Integration guide](https://quiteadmin.pro/en/integration.html) · [Custom adapters](https://quiteadmin.pro/en/custom-adapters.html).
 
 Use `pip install quite-admin` for the ORM-independent core. The `pydantic` extra is
 only needed for optional per-model form schemas; ordinary model discovery does not need it.
 
 ## Compatibility and guarantees
 
-Read the [public API guarantees](https://lyova24.github.io/quite-admin/en/api-stability.html),
-[database compatibility matrix](https://lyova24.github.io/quite-admin/en/data-safety.html)
-and [dependency compatibility guide](https://lyova24.github.io/quite-admin/en/dependency-compatibility.html)
+Read the [public API guarantees](https://quiteadmin.pro/en/api-stability.html),
+[database compatibility matrix](https://quiteadmin.pro/en/data-safety.html)
+and [dependency compatibility guide](https://quiteadmin.pro/en/dependency-compatibility.html)
 before adopting quite-admin. Patch releases preserve the documented public API;
 adapter and template contracts are versioned.
 
 SQL reflection runs database constraints and triggers. Use a native ORM or application-service
 adapter when writes must execute Python ORM hooks or business rules.
-[Current limitations](https://lyova24.github.io/quite-admin/en/development.html#current-limitations).
+[Current limitations](https://quiteadmin.pro/en/development.html#current-limitations).
 
 ## Development
 
-From a source checkout, run the larger FastAPI or Litestar showcase:
+Use uv, Node.js 24+ and npm 11.5.1+ to preview the site, guides and demo.
 
 ```bash
 uv sync --locked
-QUITE_ADMIN_PASSWORD='local-demo-only' uv run uvicorn examples.fastapi_app:app --reload
-# Or: examples.litestar_app:app
-```
-
-Build the English/Russian Diplodoc site with Node.js 24+ and npm 11.5.1+:
-
-```bash
 npm ci
-npm run docs:build
-npm run docs:serve
+npm --prefix site run dev
 ```
 
-Run the repository checks:
+Open `http://127.0.0.1:4173/`. Run the repository checks in another terminal.
 
 ```bash
+npx playwright install chromium
+npm --prefix site test
 uv run pytest -q
 uv run ruff check src tests examples scripts
 uv run ruff format --check src tests examples scripts
@@ -148,7 +127,7 @@ uv run ruff format --check src tests examples scripts
 
 CI checks CPython 3.11–3.15, with dedicated PostgreSQL/MySQL contracts and isolated
 minimum/latest dependency profiles. Tagged releases reuse successful CI for the exact
-commit, publish source archives and deploy its documentation artifact. The PyPI
+commit, publish source archives and deploy the tested site from `quite-admin-docs`. The PyPI
 workflow publishes the verified universal wheel, accelerated wheels and source archive
 from CI through Trusted Publishing.
-[Development](https://lyova24.github.io/quite-admin/en/development.html) · [Release policy](https://lyova24.github.io/quite-admin/en/releases.html).
+[Development](https://quiteadmin.pro/en/development.html) · [Release policy](https://quiteadmin.pro/en/releases.html).

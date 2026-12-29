@@ -12,8 +12,7 @@ from the same interface. No additional Pydantic schemas or DTOs are required.
 
 | Your next step | Start with |
 | --- | --- |
-| Explore the interface without installing anything | [Open the browser demo](https://lyova24.github.io/quite-admin/demo/), `admin` / `admin` |
-| Run a complete Python application | [Your first admin](first-app.md): three related models, sign-in and SQLite |
+| Explore the interface without installing anything | [Open the browser demo](https://quiteadmin.pro/demo/en.html) |
 | Connect models you already have | [Add to an existing app](quickstart.md): FastAPI or Litestar |
 
 [Русский](../ru/index.md) · [GitHub](https://github.com/lyova24/quite-admin) · [PyPI](https://pypi.org/project/quite-admin/)

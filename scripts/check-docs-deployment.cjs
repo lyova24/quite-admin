@@ -1,16 +1,25 @@
 const {execFileSync} = require('node:child_process');
 
 // Documentation may follow the latest published package without another package release.
-// Keep this list narrow: runtime, demo and package inputs still need the release route.
+// Only the site copy of the demo may change here. The original demo, runtime and
+// package inputs still need the release route.
 const documentationFiles = new Set([
   'README.md',
   'AGENTS.md',
+  '.github/workflows/docs.yml',
   '.github/workflows/pages.yml',
   'scripts/check-docs-deployment.cjs',
+  'scripts/check-docs.mjs',
   'scripts/capture_screenshots.mjs',
   'scripts/screenshot_app.py',
+  'scripts/select-ci.cjs',
   'tests/ci.test.cjs',
+  'tests/test_examples.py',
 ]);
+
+function isDocumentation(path) {
+  return path.startsWith('docs/') || path.startsWith('site/') || documentationFiles.has(path);
+}
 
 module.exports = async function checkDocsDeployment({github, context, sha,
   git = args => execFileSync('git', args, {maxBuffer: 16 * 1024 * 1024}),
@@ -42,7 +51,7 @@ module.exports = async function checkDocsDeployment({github, context, sha,
   // both paths, so moving a runtime file into docs cannot disguise a package change.
   const paths = git(['diff', '--name-only', '--no-renames', '-z', base, sha, '--'])
     .toString('utf8').split('\0').filter(Boolean);
-  if (!paths.length || paths.some(path => !path.startsWith('docs/') && !documentationFiles.has(path))) {
+  if (!paths.length || !paths.every(isDocumentation)) {
     info('Skipping documentation deployment: the commit is released already or includes package changes.');
     return false;
   }

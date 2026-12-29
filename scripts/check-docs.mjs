@@ -6,6 +6,18 @@ import {fileURLToPath} from 'node:url';
 const root = fileURLToPath(new URL('../docs/', import.meta.url));
 const languages = ['en', 'ru'];
 
+function checkSiteLink(href, source) {
+  if (!/^https?:\/\//i.test(href)) return;
+  const {origin, hostname, pathname} = new URL(href);
+  assert.ok(hostname !== 'lyova24.github.io' || !/^\/quite-admin(?:\/|$)/.test(pathname),
+    `${source}: use https://quiteadmin.pro for public links: ${href}`);
+  if (hostname !== 'quiteadmin.pro') return;
+  assert.equal(origin, 'https://quiteadmin.pro', `${source}: use HTTPS: ${href}`);
+  if (['/', '/ru/home.html', '/demo/en.html', '/demo/ru.html'].includes(pathname)) return;
+  const guide = pathname.match(/^\/(en|ru)\/(.+)\.html$/);
+  assert.ok(guide && primaryPages.includes(guide[2] + '.md'), `${source}: missing site page: ${href}`);
+}
+
 async function pages(directory, prefix = '') {
   const result = [];
   for (const entry of await readdir(directory, {withFileTypes: true})) {
@@ -42,6 +54,7 @@ for (const language of languages) {
     const prose = content.replace(/^```[^\n]*\n[\s\S]*?^```\s*$/gm, '');
     for (const match of prose.matchAll(/\[[^\]]*\]\(([^)\s]+)\)/g)) {
       const href = match[1];
+      checkSiteLink(href, `${language}/${file}`);
       if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(href)) continue;
       const target = decodeURIComponent(href.split(/[?#]/)[0]);
       if (!target) continue;
@@ -58,5 +71,6 @@ const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
 const readmeLinks = [...readme.matchAll(/\]\(([^)\s]+)\)/g)].map(match => match[1]);
 for (const href of readmeLinks) {
   assert.match(href, /^(?:https?:\/\/|mailto:|#)/i, `README link will not resolve on PyPI: ${href}`);
+  checkSiteLink(href, 'README');
 }
 console.log(`README checked: ${readmeLinks.length} links/images are portable to PyPI.`);

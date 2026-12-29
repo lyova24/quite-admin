@@ -1,0 +1,10 @@
+{
+  "name": "quite-admin-site",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix .. run docs:build && npm --prefix .. run demo:build && node build.mjs",
+    "serve": "uv run --no-sync python -m http.server 4173 --bind 127.0.0.1 --directory dist",
+    "dev": "npm run build && npm run serve",
+    "test": "node --test site.test.mjs"
+  }
+}

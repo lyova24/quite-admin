@@ -51,9 +51,8 @@ authorized user. Applying or removing a filter resets pagination.
 
 ## Selection summary {#selection-summary}
 
-To check prices across all pages, open **Products** in the [browser demo](browser-demo.md)
-or [local application](quickstart.md#run-the-sample-application). Set **Active** to
-**True** and click **Summary** next to the record count. The page shows results for
+To check prices across all pages, open **Products** in the [browser demo](browser-demo.md).
+Set **Active** to **True** and click **Summary** next to the record count. The page shows results for
 **Price**, the first configured numeric field. Set **Group by** to **Category** and
 click **Calculate**.
 In the initial data, Kitchen has two products priced at 42 and 28, so the sum is 70

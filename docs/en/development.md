@@ -82,17 +82,27 @@ same machine under similar load. Timing differences alone do not fail CI.
 English in `docs/en` is the primary source; Russian in `docs/ru` is its translation.
 Both languages use the same page paths and matching `toc.yaml` navigation.
 
-Requirements: Node.js 24+ and npm 11.5.1+. From the repository root:
+Use uv, Node.js 24+ and npm 11.5.1+. Run these commands from the repository root
+to preview the complete site and check it in Chromium.
 
 ```bash
+uv sync --locked
 npm ci
-npm run docs:build
-npm run docs:serve
+npx playwright install chromium
+npm --prefix site run build
+npm --prefix site test
+npm --prefix site run serve
 ```
 
-The output is written to `build/docs`.
-Open [localhost:8001](http://localhost:8001/): the root URL opens the English version.
-Russian is available under `/ru/`.
+Open `http://127.0.0.1:4173/` for English or `/ru/home.html` for Russian.
+The build runs `npm run docs:build` and `npm run demo:build` before `node site/build.mjs`
+assembles the landing pages, guides and public demo in `site/dist`. The demo at
+`/demo/en.html` or `/demo/ru.html` opens without sign-in.
+
+For a documentation-only preview, run `npm run docs:build` followed by
+`npm run docs:serve`. The server serves `build/docs` on port 8001.
+To test the original demo from `demo/`, run `npm run demo:build` between those
+commands. Only that test fixture at `http://127.0.0.1:8001/demo/` uses `admin` / `admin`.
 
 The documentation opens in dark mode by default. Settings → Dark theme switches between
 dark and light; Diplodoc preserves that choice in the current browser tab's session.
@@ -105,18 +115,18 @@ The admin application and browser demo keep their own theme configuration.
 The build clears `build/docs` first so pages removed from the source do not remain in the published site.
 
 The build checks translation page coverage, internal links and Diplodoc warnings.
-CI builds both languages and uploads the HTML as an artifact.
+CI tests the assembled site in Chromium and uploads `site/dist` as `quite-admin-docs`.
 Run `npm run demo:test` after changing the browser demo or shared scripts; it rebuilds
 the fictional seed and checks relationship writes, stale edits, filter conditions,
 schema layout, junction expansion and form control precision.
 
-The separate `pages` workflow publishes the `quite-admin-docs` artifact from successful
-full master CI after a release, or after a documentation-only update to the published
-version. Documentation-only deployment requires the checked commit to remain the master
-head and its complete diff from the published release to contain only documentation
-and explicitly allowed documentation tooling. Both routes require **CI ready** and
-**Release ready** and reuse the exact CI artifact. Updating documentation does not
-change the package version, move a tag or upload to PyPI. The `workflow_run` trigger
+The separate `pages` workflow publishes this artifact to [quiteadmin.pro](https://quiteadmin.pro/)
+after a release or a site update for the published version. For a site update,
+the checked commit must remain the tip of `master`. Its complete diff from the
+published release may contain only `docs/`, `site/` and explicitly allowed files.
+Both routes require **CI ready** and **Release ready** and reuse the exact artifact
+from full CI on `master`. Updating the site does not change the package version,
+move a tag or upload to PyPI. The `workflow_run` trigger
 keeps deployment on the default branch permitted by the `github-pages` environment.
 See [release policy](releases.md) for the complete deployment conditions.
 In repository Settings → Pages, select **GitHub Actions** as the source.

@@ -9,8 +9,6 @@ items:
     href: index.md
   - name: Начало работы
     items:
-      - name: Ваша первая админка
-        href: first-app.md
       - name: Подключение к своему приложению
         href: quickstart.md
       - name: Демо в браузере
