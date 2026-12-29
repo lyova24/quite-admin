@@ -24,9 +24,9 @@ the documented tested matrix; dependency ranges are not proof of every combinati
 
 1. Finalize the version and migration notes. Use a valid calendar date in the
    `## X.Y.Z — YYYY-MM-DD` changelog heading. The tag check verifies both fields.
-2. Push the commit to `master` and wait for its automatic full `ci.yml` run, including
-   **CI ready** and **Release ready**. Every branch push runs all validation groups,
-   both dependency audits, the site build, Chromium site tests and distribution checks.
+2. Push the release commit to `master`. While it is still the branch tip, select
+   **Actions → ci → Run workflow** on `master`. Wait for the manual run to pass
+   **CI ready** and **Release ready** before tagging.
 3. Run `python scripts/check_release.py --tag v<project.version>`.
 4. Push the version tag when authorized. `release.yml` requires successful full master CI
    and its site and distribution artifacts for that exact commit, then publishes
@@ -37,37 +37,37 @@ the documented tested matrix; dependency ranges are not proof of every combinati
 6. A separate job uploads the verified files to PyPI through Trusted Publishing; a final
    job installs the exact version from the public index and checks packaged resources.
 
-Releases reuse CI artifacts without rerunning the test matrix or rebuilding packages.
-The latest `ci.yml` run for the tagged SHA from
-a push to `master` or a manual run on `master` must finish successfully, including
-**CI ready** and **Release ready**. PR checks remain selective for merges; publication
-requires the full result from `master`. An older green run cannot hide a newer failed,
-cancelled or unfinished run. PR runs and runs from other branches cannot authorize
-releases. Wait for the automatic full run before tagging, while `master` still points
-to the release commit; any subsequent commit needs its own validation. Manual full CI
-remains available for retries and is optional in the normal release flow.
+Publication requires a **successful manual run of `ci.yml` on `master`** for the
+exact tagged SHA. The release workflow checks the latest push or manual run on
+`master` for that SHA.
+A newer push, failure, cancellation or unfinished run blocks publication even if
+an earlier run passed. PRs and runs on other branches cannot authorize a release.
+The tag reuses the verified artifacts without triggering another test matrix.
+
+If the default `macos-26` runners are busy, start a new manual run for the same
+commit and select `macos-15` under `macos-runner`. This switches both WebKit and the
+macOS wheel builds. Only the latest run can supply the release artifacts.
 
 Missing or expired `quite-admin-docs` or `quite-admin-distributions` artifacts block
-the release. Retry the existing CI run for the release commit to regenerate them, or
-start full CI on `master` while it still points to that SHA. Pages publishes the tagged
-version even if `master` has advanced, using the site artifact from the same
-full run without rebuilding it or repeating demo tests. PyPI checks the same
-full-validation gate and distribution artifact on automatic and manual uploads,
-without requiring the site artifact again.
+the release. Rerun the qualifying manual CI run to regenerate them, or start a new
+manual run while `master` still points to that SHA. After a successful release,
+Pages uses the tagged commit's site artifact even if `master` has advanced.
+Automatic and manual PyPI uploads recheck the same CI gates and require the
+distribution artifact only.
 
 The `quite-admin-docs` artifact contains the complete [site build](development.md#build-the-diplodoc-documentation)
 from `site/dist`, including both landing pages, the guides and the public demo.
 Site and documentation updates can ship without a package version bump, tag or release.
-After full CI succeeds, `pages.yml` checks that the commit is still the tip of `master`
-and descends from the latest published tag. Missing history or release metadata
-blocks deployment.
+To publish them, run `ci.yml` manually on `master`. After it succeeds, `pages.yml`
+checks that this is the latest run for the SHA, the commit is still the tip of
+`master` and it descends from the latest published tag. Missing history or release metadata blocks deployment.
 
 The full diff from that release includes deletions and both paths of renames.
 Only `docs/`, `site/` and the files listed in `scripts/check-docs-deployment.cjs`
 may differ. Changes to the original `demo/`, runtime, package metadata, dependencies
-or other tooling require the normal release flow. Pages downloads the site artifact from the latest exact-SHA
-full master CI after **CI ready** and **Release ready** succeed. It does not rebuild
-the site, move the published tag or upload another package to PyPI.
+or other tooling require the normal release flow. Pages downloads the site
+artifact from the latest manual run for that SHA after **CI ready** and
+**Release ready** succeed. It leaves the package and tag unchanged.
 
 Creating a release in GitHub's interface uses the same existing-CI gate before Pages
 and PyPI publication. The package workflow checks out the validated commit by SHA,
@@ -81,7 +81,9 @@ PyPI receives all distributions under one package name and version.
 Full CI builds one universal Python wheel and one source distribution (sdist).
 It also builds `cp311-abi3` wheels with the C extension for CPython 3.11–3.15 with
 the GIL on Linux (manylinux x86_64 and aarch64), macOS (Intel and Apple silicon)
-and Windows (x64). Each platform job tests the installed wheel's CSV and XLSX writers.
+and Windows (x64). CI installs each wheel and tests its CSV and XLSX writers.
+One Apple silicon runner builds both macOS wheels and tests the Intel wheel
+through Rosetta. The job fails if Rosetta is unavailable.
 
 The distribution workflow runs strict Twine checks and uses
 `scripts/check_distributions.py` to verify the complete set of files, clean
@@ -136,9 +138,9 @@ without the C extension.
 
 ## Dependency security
 
-`security.yml` runs Python `pip-audit` and documentation `npm audit` after every branch
-push, on full manual runs and weekly. PRs select audits for the affected dependency
-ecosystems. Python checks cover all locked extras/dev groups; npm reports all severities
+On pushes and pull requests, `security.yml` runs the audit for each affected ecosystem.
+Manual CI runs and weekly scans always run both Python `pip-audit` and `npm audit`.
+Python checks cover all locked extras and development groups. npm reports all severities
 and fails on high/critical findings. Public PRs that select security checks also use
 [GitHub Dependency Review](https://github.com/actions/dependency-review-action).
 Network/advisory service errors fail checks. No blanket advisory ignores are configured.
@@ -150,53 +152,56 @@ Strict EN/RU builds and fresh security audits validate that environment.
 
 ## Required checks and artifacts
 
-`ci.yml` runs the complete Python, documentation, JavaScript, browser, database,
-dependency-compatibility, security and distribution workflows on every push to any
-branch. Optional manual runs also include all groups. Version-tag pushes use the publication workflows
-and do not duplicate CI. Every CI run checks release metadata without installing
-dependencies. For pull requests, checks are selected from the Git diff and reported
-in the run summary:
+On branch pushes and pull requests, `ci.yml` checks release metadata, selects
+checks from the Git diff and lists them in the run summary. Mixed changes combine
+the checks for each file. The Python group includes lint and public API checks.
+The site checks cover installation examples, the strict
+EN/RU docs build, demo export, site build and Chromium tests.
 
-| Changed files in a PR | Selected checks |
+| Changed files | Selected checks |
 | --- | --- |
-| `site/`, documentation, README, changelog or documentation build scripts | Strict EN/RU documentation build, demo export, site build and Chromium site tests |
-| Python sources, examples or demo export script | Python/lint/API checks, databases, compatibility, JavaScript, browsers and site build and tests |
-| Shared UI templates or static assets | Python, compatibility, JavaScript, browsers and site build and tests |
-| Demo sources | JavaScript, browsers and site build and tests |
-| Python tests | Python, databases and compatibility; shared browser fixtures also select browsers |
-| Node tests / Playwright specs or config | JavaScript / browser checks respectively |
-| `pyproject.toml` or `uv.lock` | All Python consumers and the Python dependency audit |
-| Root `package.json` or `package-lock.json` | Site build and tests, JavaScript, browsers and the npm audit |
-| CI workflows, CI guard scripts/tests or unknown paths | Full validation |
+| `docs/`, `site/`, README, changelog, license or docs build scripts | Site |
+| Python sources and shared examples | Python, databases, dependency compatibility, JavaScript, browsers and site |
+| UI templates or static assets | Python, compatibility, JavaScript, browsers and site |
+| `examples/quickstart.py`, `examples/fastapi_app.py`, `examples/litestar_app.py`, API baselines, API or compatibility scripts | Python and compatibility |
+| `demo/` | JavaScript, browsers and site |
+| `scripts/build_demo.py` | Python, JavaScript, browsers and site |
+| Python tests | Python, databases and compatibility. Shared browser fixtures add browsers |
+| `tests/browser_app.py` | Python and browsers |
+| Node tests | JavaScript |
+| Playwright specs or config | Browsers |
+| `native/` | Distributions for all platforms |
+| `src/quite_admin/exports.py`, `tests/test_exports.py` or `tests/test_spreadsheets.py` | Also test distributions to exercise the compiled encoders |
+| `scripts/build_speedups.py` or `scripts/check_distributions.py` | Python and distributions |
+| `pyproject.toml` | Python, databases, compatibility, JavaScript, browsers, site and Python audit |
+| `uv.lock` | The same checks except compatibility, which resolves fresh dependencies |
+| Root `package.json`, `package-lock.json`, npm or Node configuration | Site, JavaScript, browsers and npm audit |
+| `scripts/check_release.py` or `scripts/benchmark_lists.py` | Python |
+| `.gitignore` or `.editorconfig` | Metadata and **CI ready** only |
+| A reusable check workflow such as `browser.yml` | That workflow and JavaScript tests of the CI configuration. Editing `security.yml` selects both audits |
+| `ci.yml`, publication workflows, CI guard scripts or tests, unknown paths or unavailable diff | All groups |
 
-Mixed PR changes select the union of their checks. PRs compare the head to its merge
-base with the target branch; deleted files and both paths of a rename count. An
-unavailable comparison runs all checks. Branch pushes always use full validation,
-regardless of the changed paths. Weekly security scans continue auditing both ecosystems
-even without dependency changes.
+Pushes compare the previous and current branch tips. For a new branch, CI compares
+its tip to the merge base with `master`. A PR compares its head to the merge base
+with its target branch. Both paths of a rename and deleted files count.
+A new run for the same PR cancels the previous one. Pushes and manual runs proceed
+independently. Deleting a branch starts no jobs.
 
-**CI ready** always runs and requires every selected group to succeed. Only groups
-explicitly excluded by the selection plan may be skipped; failed selection, failed
-metadata, cancellation or an unexpected skip fails the gate. Configure **CI ready**
-as the required check on `master`; branch protection is a repository setting.
-**Release ready** succeeds only after complete validation; leave it optional for merges.
-A version-tag push only runs publication and checks these existing gates for the exact
-tagged SHA. Version checks allow Unreleased; release tags require a finalized changelog date.
+Require **CI ready** for merges into `master`. It checks that every selected group
+succeeded and only planned groups were skipped. Invalid metadata, failed selection,
+cancellation or an unexpected skip blocks the check. Manual `ci.yml` runs on any
+branch include all groups. **Release ready** runs only after a full manual run
+passes **CI ready**. Leave it optional for merges. Even a push that selects all
+groups cannot publish. Version checks allow Unreleased. Tags require a finalized
+changelog date.
 
 CI exercises Chromium, Firefox and WebKit against a disposable fictional database.
 It checks filters and related-ID lookup, debounced search, CSV/XLSX downloads,
 inline toggles and stale writes, themed calendars, narrow layouts and the no-script
-fallback. Failed browser jobs retain screenshots and traces. Python matrix jobs test
-the source checkout. The distribution workflow verifies all wheels and the sdist.
-Both **CI ready** and full **Release ready** require its success when selected.
-Site and distribution artifacts remain separate from GitHub release assets.
+fallback. Failed browser jobs retain screenshots and traces.
 
-WebKit runs on macOS. Playwright's Linux WebKit build currently renders text attachments
-inline despite a valid Content-Disposition header
-([upstream issue](https://github.com/microsoft/playwright/issues/43763)); macOS lets the
-suite assert real CSV and XLSX download events without replacing response headers.
-
-Pages deploys after the `release` workflow succeeds and rechecks full CI for the
-released SHA. Successful full master CI can also publish site and documentation updates
-under the guard above. PRs, other branches and commits containing unreleased package
-changes do not deploy the site through that route.
+Pushes and PRs run the browser suite on Linux. WebKit on Linux can
+[display CSV attachments inline](https://github.com/microsoft/playwright/issues/43763).
+When this happens, the export test checks the actual HTTP status, attachment
+filename, content type and filtered rows. XLSX still requires a download event.
+Manual runs use WebKit on macOS and require download events for both formats.

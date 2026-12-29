@@ -94,7 +94,7 @@ def check_sdist_files(root: Path, archive: tarfile.TarFile, version: str) -> Non
 
 
 def check_native_wheels(directory: Path, version: str) -> None:
-    """Each wheel was exercised on its own runner. Check the combined release set."""
+    """Each installed wheel was tested for its architecture. Check the combined release set."""
     expected = {
         "manylinux_x86_64",
         "manylinux_aarch64",

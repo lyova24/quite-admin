@@ -25,6 +25,7 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - run: uv run pytest -q tests/test_examples.py::test_install_examples_accept_project_version
       - run: npm run docs:build
       - run: npm run demo:build
       - run: node site/build.mjs

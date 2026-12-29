@@ -1,5 +1,4 @@
-// A selective green run authorizes a merge; publication needs complete validation.
-// Never let an older green run hide a newer failed, pending or selective run.
+// Only a manual run can authorize publication. A newer push invalidates that approval.
 module.exports = async function checkCI({github, context, sha, docs = false, distributions = false}) {
   const responses = await Promise.all(['push', 'workflow_dispatch'].map(event =>
     github.rest.actions.listWorkflowRuns({
@@ -9,11 +8,11 @@ module.exports = async function checkCI({github, context, sha, docs = false, dis
   const run = responses.flatMap(({data}) => data.workflow_runs)
     .sort((left, right) => right.id - left.id)[0];
   if (!run || run.head_sha !== sha || run.head_branch !== 'master' ||
-      !['push', 'workflow_dispatch'].includes(run.event) ||
+      run.event !== 'workflow_dispatch' ||
       run.head_repository?.full_name !== `${context.repo.owner}/${context.repo.repo}` ||
       run.status !== 'completed' || run.conclusion !== 'success') {
-    throw new Error(`Commit ${sha} needs a successful completed master CI run of ci.yml. ` +
-      'Wait for full CI from the push to master at that exact commit, then retry publication.');
+    throw new Error(`Commit ${sha} needs a successful manual master CI run as its latest validation. ` +
+      'Run ci.yml manually on master at that exact commit and wait for it to pass before retrying publication.');
   }
 
   const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {

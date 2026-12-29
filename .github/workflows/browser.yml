@@ -1,5 +1,11 @@
 name: browser
-on: [workflow_call, workflow_dispatch]
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      macos-runner:
+        type: string
+        default: macos-26
 permissions:
   contents: read
 
@@ -23,9 +29,11 @@ jobs:
             workers: 2
             container: mcr.microsoft.com/playwright:v1.64.1-noble
           - browser: webkit
-            os: macos-15-intel
-            workers: 1
-            container: ''
+            # Keep the native download-event check for publication. Routine
+            # changes exercise the same suite in the pinned Linux image.
+            os: ${{ github.event_name == 'workflow_dispatch' && (inputs.macos-runner || 'macos-26') || 'ubuntu-latest' }}
+            workers: ${{ github.event_name == 'workflow_dispatch' && 1 || 2 }}
+            container: ${{ github.event_name != 'workflow_dispatch' && 'mcr.microsoft.com/playwright:v1.64.1-noble' || '' }}
     steps:
       - uses: actions/checkout@v4
       - name: Match the container home owner to the process user

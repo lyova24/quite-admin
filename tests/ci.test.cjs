@@ -15,10 +15,11 @@ const root = path.resolve(__dirname, '..');
 const context = {repo: {owner: 'lyova24', repo: 'quite-admin'}};
 const sha = 'a'.repeat(40);
 const successfulRun = {
-  id: 42, head_sha: sha, head_branch: 'master', event: 'push',
+  id: 42, head_sha: sha, head_branch: 'master', event: 'workflow_dispatch',
   head_repository: {full_name: 'lyova24/quite-admin'},
   status: 'completed', conclusion: 'success',
 };
+const successfulPush = {...successfulRun, event: 'push'};
 const ready = {name: 'CI ready', status: 'completed', conclusion: 'success'};
 const releaseReady = {name: 'Release ready', status: 'completed', conclusion: 'success'};
 const docs = {name: 'quite-admin-docs', expired: false};
@@ -174,6 +175,8 @@ test('release, Pages and PyPI workflow scripts execute the shared gate before pu
       const requireFromRoot = createRequire(path.join(root, 'package.json'));
       await execute(requireFromRoot, client().github, context);
       await assert.rejects(execute(requireFromRoot, client({runs: []}).github, context), /master CI run/);
+      await assert.rejects(execute(requireFromRoot, client({runs: [successfulPush]}).github, context),
+        /manual master CI run/);
       for (const artifact of required) {
         const without = [docs, distributions].filter(item => item !== artifact);
         await assert.rejects(execute(requireFromRoot, client({artifacts: without}).github, context),
@@ -212,18 +215,70 @@ test('release, Pages and PyPI workflow scripts execute the shared gate before pu
   }
 });
 
-test('each native target tests the installed abi3 encoder and exports before upload', () => {
+test('all supported Pythons test the locked environment before 3.12 adds optional logging backends', () => {
+  const {pytest} = workflow('tests.yml').jobs;
+  assert.deepEqual(pytest.strategy.matrix['python-version'], ['3.11', '3.12', '3.13', '3.14', '3.15']);
+  const commands = pytest.steps.filter(step => step.run && !step.if).map(step => step.run);
+  assert.deepEqual(commands, ['uv sync --locked', 'uv run python scripts/check_api.py --profile modern', 'uv run pytest -q']);
+  const extra = pytest.steps.filter(step => step.if === "matrix.python-version == '3.12'");
+  const checks = extra.map(step => step.run).join('\n');
+  for (const command of ['ruff check', 'ruff format --check', 'benchmark_lists.py', '--group logging-check',
+    'import picologging, structlog, loguru', 'pytest tests/test_logging.py']) {
+    assert.ok(checks.includes(command), command);
+  }
+  assert.ok(pytest.steps.findIndex(step => step.run?.includes('--group logging-check')) >
+    pytest.steps.findIndex(step => step.run === 'uv run pytest -q'));
+});
+
+test('automatic browser checks use the pinned Linux image and manual WebKit uses the chosen Mac', () => {
+  const ci = workflow('ci.yml');
+  const runner = ci.on.workflow_dispatch.inputs['macos-runner'];
+  assert.deepEqual(runner.options, ['macos-26', 'macos-15']);
+  assert.equal(runner.default, 'macos-26');
+  for (const job of [ci.jobs.browser, ci.jobs.distributions]) {
+    assert.equal(job.with['macos-runner'], "${{ inputs.macos-runner || 'macos-26' }}");
+  }
+  const browser = workflow('browser.yml').jobs.browser;
+  assert.equal(browser['runs-on'], '${{ matrix.os }}');
+  assert.equal(browser.container.image, '${{ matrix.container }}');
+  const matrix = browser.strategy.matrix.include;
+  assert.deepEqual(matrix.map(row => row.browser), ['chromium', 'firefox', 'webkit']);
+  const version = require('../package.json').devDependencies['@playwright/test'];
+  const image = `mcr.microsoft.com/playwright:v${version}-noble`;
+  for (const event of ['push', 'pull_request', 'workflow_dispatch']) {
+    for (const macos of runner.options) {
+      const resolve = value => typeof value === 'string' && value.startsWith('${{')
+        ? new Function('github', 'inputs', 'return ' + value.slice(3, -2).replaceAll('inputs.macos-runner', 'inputs.os'))(
+          {event_name: event}, {os: macos})
+        : value;
+      for (const row of matrix) {
+        const native = row.browser === 'webkit' && event === 'workflow_dispatch';
+        assert.equal(resolve(row.os), native ? macos : 'ubuntu-latest');
+        assert.equal(resolve(row.container), native ? '' : image);
+        assert.equal(resolve(row.workers), native ? 1 : 2);
+      }
+    }
+  }
+});
+
+test('one Apple silicon runner tests both macOS wheels, including Intel under Rosetta', () => {
   const {native} = workflow('distributions.yml').jobs;
   assert.equal(native['runs-on'], '${{ matrix.os }}');
   assert.deepEqual(native.strategy.matrix.include, [
     {os: 'ubuntu-24.04', target: 'manylinux_x86_64'},
     {os: 'ubuntu-24.04-arm', target: 'manylinux_aarch64'},
-    {os: 'macos-15', target: 'macosx_arm64'},
-    {os: 'macos-15-intel', target: 'macosx_x86_64'},
+    {os: "${{ inputs.macos-runner || 'macos-26' }}", target: 'macosx'},
     {os: 'windows-2025', target: 'win_amd64'},
   ]);
   const build = native.steps.find(step => step.uses?.startsWith('pypa/cibuildwheel@'));
-  assert.equal(build.with.only, 'cp311-${{ matrix.target }}');
+  const rosetta = native.steps.find(step => step.if === "matrix.target == 'macosx'");
+  assert.ok(native.steps.indexOf(rosetta) < native.steps.indexOf(build));
+  assert.match(rosetta.run, /uname -m.*arm64/);
+  assert.match(rosetta.run, /arch -x86_64/);
+  assert.equal(build.env.CIBW_ARCHS_MACOS, 'arm64 x86_64');
+  assert.equal(build.env.CIBW_BUILD,
+    "${{ matrix.target == 'macosx' && 'cp311-macosx_arm64 cp311-macosx_x86_64' || format('cp311-{0}', matrix.target) }}");
+  assert.ok(!build.env.CIBW_TEST_SKIP && !build.with?.only);
   assert.equal(build.env.CIBW_ENVIRONMENT, 'HATCH_BUILD_HOOK_ENABLE_CUSTOM=1');
   assert.match(build.env.CIBW_TEST_COMMAND, /assert exports\._encode_xlsx_rows is _speedups\.encode_xlsx_rows/);
   assert.match(build.env.CIBW_TEST_COMMAND, /assert exports\._write_csv_rows is _speedups\.write_csv_rows/);
@@ -237,7 +292,7 @@ test('each native target tests the installed abi3 encoder and exports before upl
 
 test('full CI verifies the universal pair and all native wheels before uploading one release artifact', () => {
   const distributionsWorkflow = workflow('distributions.yml');
-  assert.ok(distributionsWorkflow.on.includes('workflow_call'));
+  assert.ok(distributionsWorkflow.on.workflow_call);
   assert.equal(distributionsWorkflow.jobs.distributions.needs, 'native');
   const steps = distributionsWorkflow.jobs.distributions.steps;
   const builds = steps.filter(step => step.run === 'uv build');
@@ -256,14 +311,28 @@ test('full CI verifies the universal pair and all native wheels before uploading
   assert.equal(steps[uploadIndex].with['if-no-files-found'], 'error');
 });
 
+test('Pages schedules verification only for releases and successful manual master CI', () => {
+  const condition = new Function('github', 'return (' + workflow('pages.yml').jobs.verify.if + ')');
+  const verify = overrides => condition({
+    repository: successfulRun.head_repository.full_name,
+    event: {workflow_run: {name: 'ci', ...successfulRun, ...overrides}},
+  });
+  assert.equal(verify({}), true);
+  for (const event of ['push', 'release']) {
+    assert.equal(verify({name: 'release', event, head_branch: 'v0.8.17'}), true);
+  }
+  for (const change of [
+    {event: 'push'}, {event: 'pull_request'}, {head_branch: 'feature'},
+    {name: 'release', event: 'workflow_dispatch'}, {name: 'release', event: 'pull_request'},
+    {conclusion: 'failure'}, {head_repository: {full_name: 'fork/quite-admin'}},
+  ]) {
+    assert.equal(verify(change), false, JSON.stringify(change));
+  }
+});
+
 test('Pages deploys the selected CI artifact without rebuilding or testing it', () => {
   const pages = workflow('pages.yml');
   assert.deepEqual(pages.on.workflow_run, {workflows: ['release', 'ci'], types: ['completed']});
-  assert.match(pages.jobs.verify.if, /conclusion == 'success'/);
-  assert.match(pages.jobs.verify.if, /head_repository.full_name == github.repository/);
-  assert.match(pages.jobs.verify.if, /head_branch == 'master'/);
-  assert.match(pages.jobs.verify.if, /name == 'release'/);
-  assert.match(pages.jobs.verify.if, /name == 'ci'/);
   assert.equal(pages.jobs.verify.steps[0].with.ref, '${{ github.event.workflow_run.head_sha }}');
   assert.equal(pages.jobs.verify.steps[0].with['fetch-depth'], 0);
   const target = pages.jobs.verify.steps.find(step => step.id === 'target');
@@ -291,7 +360,8 @@ test('Pages deploys the selected CI artifact without rebuilding or testing it', 
 test('documentation CI builds and tests the complete site before uploading it for Pages', () => {
   const {steps} = workflow('docs.yml').jobs.docs;
   const artifact = steps.find(step => step.uses?.startsWith('actions/upload-artifact@'));
-  const required = ['npm run docs:build', 'npm run demo:build', 'node site/build.mjs', 'npm --prefix site test'];
+  const required = ['uv run pytest -q tests/test_examples.py::test_install_examples_accept_project_version',
+    'npm run docs:build', 'npm run demo:build', 'node site/build.mjs', 'npm --prefix site test'];
   const checks = steps.slice(0, steps.indexOf(artifact)).filter(step => required.includes(step.run));
   assert.deepEqual(checks.map(step => step.run), required);
   assert.ok(checks.every(step => !step.if && !step['continue-on-error']));
@@ -465,9 +535,15 @@ test('selective green CI cannot authorize a release, even with a documentation a
 });
 
 test('a full manual master run validates the exact release SHA and supplies its docs', async () => {
-  const manual = {...successfulRun, id: 43, event: 'workflow_dispatch'};
-  const {github} = client({runs: [manual, successfulRun]});
+  const manual = {...successfulRun, id: 43};
+  const {github} = client({runs: [manual, successfulPush]});
   assert.equal(await checkCI({github, context, sha, docs: true}), manual.id);
+});
+
+test('even a green push with both gates and artifacts invalidates an older manual run', async () => {
+  const {github, calls} = client({runs: [{...successfulPush, id: 43}, successfulRun]});
+  await assert.rejects(checkCI({github, context, sha, docs: true, distributions: true}), /manual master CI run/);
+  assert.deepEqual(calls, ['runs', 'runs']);
 });
 
 test('the latest push or manual attempt wins, without falling back to an older full run', async () => {
@@ -483,7 +559,7 @@ test('the latest push or manual attempt wins, without falling back to an older f
     }
   }
   const {github} = client({runs: [
-    {...successfulRun, id: 43}, {...successfulRun, event: 'workflow_dispatch'},
+    {...successfulRun, id: 43}, successfulPush,
   ], jobs: [ready]});
   await assert.rejects(checkCI({github, context, sha}), /Release ready/);
 });
@@ -498,14 +574,25 @@ test('documentation, Python, UI, browser tests and dependency changes select the
     [['site/build.mjs', 'site/public/demo/entry.js', 'site/site.test.mjs'], ['docs']],
     [['scripts/prepare-pages.mjs'], ['docs']],
     [['pyproject.toml'], [...runtime, 'security', 'python-audit']],
-    [['uv.lock'], [...runtime, 'security', 'python-audit']],
+    [['uv.lock'], [...runtime.filter(name => name !== 'compatibility'), 'security', 'python-audit']],
     [['package-lock.json'], ['docs', 'javascript', 'browser', 'security', 'node-audit']],
     [['package.json'], ['docs', 'javascript', 'browser', 'security', 'node-audit']],
     [['src/quite_admin/admin.py'], runtime],
+    [['src/quite_admin/exports.py'], [...runtime, 'distributions']],
+    [['tests/test_exports.py'], ['tests', 'databases', 'compatibility', 'distributions']],
+    [['tests/test_spreadsheets.py'], ['tests', 'databases', 'compatibility', 'distributions']],
+    [['native/csv.c', 'native/xlsx.c'], ['distributions']],
+    [['scripts/check_distributions.py'], ['tests', 'distributions']],
+    [['scripts/build_speedups.py'], ['tests', 'distributions']],
+    [['scripts/benchmark_lists.py'], ['tests']],
+    [['examples/quickstart.py'], ['tests', 'compatibility']],
+    [['examples/common.py'], runtime],
+    [['scripts/build_demo.py'], ['tests', 'docs', 'javascript', 'browser']],
     [['src/quite_admin/static/admin.css'], runtime.filter(name => name !== 'databases')],
     [['src/quite_admin/templates/quite_admin/base.html'], runtime.filter(name => name !== 'databases')],
     [['demo/app.js'], ['docs', 'javascript', 'browser']],
     [['tests/browser/bulk.spec.mjs'], ['browser']],
+    [['tests/browser_app.py'], ['tests', 'browser']],
     [['playwright.config.mjs'], ['browser']],
     [['tests/forms.test.cjs'], ['javascript']],
     [['tests/test_filters.py'], ['tests', 'databases', 'compatibility']],
@@ -519,11 +606,24 @@ test('documentation, Python, UI, browser tests and dependency changes select the
   }
 });
 
-test('mixed changes select the union; CI changes, unknown paths and manual runs select everything', () => {
+test('reusable workflow edits exercise that workflow and the JavaScript workflow contracts', () => {
+  for (const group of groups) {
+    const expected = new Set([group, 'javascript']);
+    if (group === 'security') audits.forEach(audit => expected.add(audit));
+    assert.deepEqual(selected(selectJobs([`.github/workflows/${group}.yml`])), [...expected].sort());
+  }
+  assert.deepEqual(selected(selectJobs(['.github/workflows/browser.yml', 'docs/ru/releases.md'])),
+    ['browser', 'docs', 'javascript']);
+});
+
+test('mixed changes select the union; shared CI, publication, unknown paths and manual runs select everything', () => {
   assert.deepEqual(selected(selectJobs(['README.md', 'tests/browser/bulk.spec.mjs'])), ['browser', 'docs']);
-  assert.deepEqual(selected(selectJobs(['pyproject.toml', 'package.json'])), [...groups, ...audits].sort());
-  for (const paths of [['.github/workflows/ci.yml'], ['scripts/select-ci.cjs'],
-    ['scripts/ci-ready.cjs'], ['scripts/check-ci.cjs'], ['tests/ci.test.cjs'], ['new-build-input']]) {
+  assert.deepEqual(selected(selectJobs(['pyproject.toml', 'package.json'])),
+    [...groups, ...audits].filter(name => name !== 'distributions').sort());
+  for (const paths of [['.github/workflows/ci.yml'], ['.github/workflows/pages.yml'],
+    ['.github/workflows/release.yml'], ['.github/workflows/pypi.yml'], ['.github/workflows/new.yml'],
+    ['scripts/select-ci.cjs'], ['scripts/ci-ready.cjs'], ['scripts/check-ci.cjs'],
+    ['scripts/check-docs-deployment.cjs'], ['tests/ci.test.cjs'], ['new-build-input']]) {
     assert.ok(Object.values(selectJobs(paths)).every(Boolean), paths.join(', '));
   }
   assert.ok(Object.values(selectJobs([], {full: true})).every(Boolean));
@@ -534,8 +634,6 @@ function results(plan) {
     changes: {result: 'success', outputs: {
       plan: JSON.stringify(plan), full: String(Object.values(plan).every(Boolean)),
     }},
-    metadata: {result: 'success'},
-    distributions: {result: Object.values(plan).every(Boolean) ? 'success' : 'skipped'},
     ...Object.fromEntries(groups.map(group => [group, {result: plan[group] ? 'success' : 'skipped'}])),
   };
 }
@@ -553,11 +651,13 @@ test('CI ready accepts planned skips but rejects selected skipped, failed or can
   }
 });
 
-test('CI ready requires verified distributions for full CI and a planned skip for selective PRs', () => {
+test('CI ready requires verified distributions for native changes and full CI', () => {
   for (const [plan, invalid] of [
     [selectJobs([], {full: true}), ['skipped', 'failure', 'cancelled', undefined]],
+    [selectJobs(['native/csv.c']), ['skipped', 'failure', 'cancelled', undefined]],
     [selectJobs(['README.md']), ['success', 'failure', 'cancelled', undefined]],
   ]) {
+    assert.doesNotThrow(() => validateResults(results(plan)));
     for (const result of invalid) {
       const needs = results(plan);
       needs.distributions.result = result;
@@ -570,12 +670,10 @@ test('CI ready requires verified distributions for full CI and a planned skip fo
 });
 
 test('selection, metadata failures and incomplete/inconsistent plans fail closed', () => {
-  for (const job of ['changes', 'metadata']) {
-    for (const state of ['failure', 'cancelled', 'skipped']) {
-      const needs = results(selectJobs(['README.md']));
-      needs[job].result = state;
-      assert.throws(() => validateResults(needs), /must succeed/);
-    }
+  for (const state of ['failure', 'cancelled', 'skipped']) {
+    const needs = results(selectJobs(['README.md']));
+    needs.changes.result = state;
+    assert.throws(() => validateResults(needs), /must succeed/);
   }
   for (const plan of [{}, {docs: true}, {...selectJobs([]), tests: 'false'},
     {...selectJobs([]), security: true}]) {
@@ -589,14 +687,15 @@ test('selection, metadata failures and incomplete/inconsistent plans fail closed
   assert.throws(() => validateResults(unexpected), /Required checks/);
 });
 
-test('every branch push, manual or unknown event requests full validation without reading Git', () => {
+test('manual runs, unknown events and malformed pushes request full validation without reading Git', () => {
   const unexpectedGit = () => { throw new Error('Git should not be called'); };
   for (const [event, data] of [
     ['workflow_dispatch', {}], ['schedule', {}], ['push', {}],
-    ['push', {ref: 'refs/heads/master', before: sha, after: 'b'.repeat(40)}],
-    ['push', {ref: 'refs/heads/feature/nested', before: sha, after: 'b'.repeat(40)}],
-    ['push', {before: '0'.repeat(40), after: sha}],
-    ['push', {before: '--invalid', after: sha}],
+    ['push', {ref: 'refs/tags/v1', before: sha, after: 'b'.repeat(40)}],
+    ['push', {ref: 'refs/heads/master', before: '0'.repeat(40), after: sha, created: true}],
+    ['push', {ref: 'refs/heads/feature', before: '0'.repeat(40), after: sha}],
+    ['push', {ref: 'refs/heads/master', before: '--invalid', after: sha}],
+    ['push', {ref: 'refs/heads/master', before: sha, after: 'b'.repeat(41)}],
   ]) {
     let reads = 0;
     const paths = changedPaths(event, data, () => { reads++; return unexpectedGit(); });
@@ -623,13 +722,13 @@ test('invalid or unavailable PR diffs fail safe to full validation', () => {
   assert.equal(reads, 1);
 });
 
-test('selector CLI emits a full plan and both audits for branch pushes, manual runs and unknown events', () => {
+test('selector CLI runs all groups and both audits for missing history, manual runs and unknown events', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'quite-admin-ci-events-'));
   try {
     for (const [index, [name, data]] of [
       ['push', {ref: 'refs/heads/master', before: sha, after: 'b'.repeat(40)}],
       ['push', {ref: 'refs/heads/feature/nested', before: sha, after: 'b'.repeat(40)}],
-      ['push', {ref: 'refs/heads/new-branch', before: '0'.repeat(40), after: sha}],
+      ['push', {ref: 'refs/heads/new-branch', before: '0'.repeat(40), after: sha, created: true}],
       ['workflow_dispatch', {}], ['schedule', {}], ['pull_request', {}],
     ].entries()) {
       const event = path.join(directory, `event-${index}.json`);
@@ -637,7 +736,7 @@ test('selector CLI emits a full plan and both audits for branch pushes, manual r
       const summary = path.join(directory, `summary-${index}`);
       writeFileSync(event, JSON.stringify(data));
       execFileSync(process.execPath, [path.join(root, 'scripts/select-ci.cjs')], {
-        cwd: directory, env: {...process.env, GITHUB_EVENT_NAME: name,
+        cwd: directory, stdio: 'pipe', env: {...process.env, GITHUB_EVENT_NAME: name,
           GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary},
       });
       const outputs = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => {
@@ -654,7 +753,7 @@ test('selector CLI emits a full plan and both audits for branch pushes, manual r
   }
 });
 
-test('real PR diffs remain selective across multiple commits, deletions, renames and merge bases', () => {
+test('real push and PR diffs include multiple commits, deletions, renames and divergent histories', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'quite-admin-ci-'));
   const git = args => execFileSync('git', ['-C', directory,
     '-c', 'core.hooksPath=/dev/null', '-c', 'commit.gpgsign=false',
@@ -675,6 +774,9 @@ test('real PR diffs remain selective across multiple commits, deletions, renames
     const head = commit();
     const paths = changedPaths('pull_request', {pull_request: {base: {sha: base}, head: {sha: head}}}, git);
     assert.deepEqual(paths.sort(), ['guide.md', 'old-name.md', 'removed.py', 'new name\nwith newline.py'].sort());
+    for (const ref of ['refs/heads/master', 'refs/heads/feature/nested']) {
+      assert.deepEqual(changedPaths('push', {ref, before: base, after: head}, git).sort(), paths);
+    }
 
     git(['checkout', '-qb', 'feature', base]);
     writeFileSync(path.join(directory, 'guide.md'), 'feature docs');
@@ -682,25 +784,36 @@ test('real PR diffs remain selective across multiple commits, deletions, renames
     git(['checkout', '-q', 'master']);
     writeFileSync(path.join(directory, 'target-only.py'), 'master change');
     const target = commit();
+    const ref = 'refs/heads/feature';
+    git(['update-ref', 'refs/remotes/origin/master', target]);
+    assert.deepEqual(changedPaths('push', {ref, created: true, before: '0'.repeat(40), after: feature}, git),
+      ['guide.md']);
+    assert.deepEqual(changedPaths('push', {ref, before: target, after: feature, forced: true}, git).sort(),
+      [...paths, 'target-only.py'].sort());
     assert.deepEqual(changedPaths('pull_request', {
       pull_request: {base: {sha: target}, head: {sha: feature}},
     }, git), ['guide.md']);
 
-    const event = path.join(directory, 'event.json');
-    const output = path.join(directory, 'output');
-    const summary = path.join(directory, 'summary');
-    writeFileSync(event, JSON.stringify({pull_request: {base: {sha: target}, head: {sha: feature}}}));
-    execFileSync(process.execPath, [path.join(root, 'scripts/select-ci.cjs')], {
-      cwd: directory, env: {...process.env, GITHUB_EVENT_NAME: 'pull_request',
-        GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary},
-    });
-    const outputs = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => {
-      const index = line.indexOf('=');
-      return [line.slice(0, index), line.slice(index + 1)];
-    }));
-    assert.equal(outputs.full, 'false');
-    assert.deepEqual(JSON.parse(outputs.plan), selectJobs(['guide.md']));
-    assert.match(readFileSync(summary, 'utf8'), /\| docs \| yes \|/);
+    for (const [name, payload] of [
+      ['pull_request', {pull_request: {base: {sha: target}, head: {sha: feature}}}],
+      ['push', {ref: 'refs/heads/master', before: base, after: feature}],
+    ]) {
+      const event = path.join(directory, name + '.json');
+      const output = path.join(directory, name + '.out');
+      const summary = path.join(directory, name + '.md');
+      writeFileSync(event, JSON.stringify(payload));
+      execFileSync(process.execPath, [path.join(root, 'scripts/select-ci.cjs')], {
+        cwd: directory, env: {...process.env, GITHUB_EVENT_NAME: name,
+          GITHUB_EVENT_PATH: event, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary},
+      });
+      const outputs = Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => {
+        const index = line.indexOf('=');
+        return [line.slice(0, index), line.slice(index + 1)];
+      }));
+      assert.equal(outputs.full, 'false');
+      assert.deepEqual(JSON.parse(outputs.plan), selectJobs(['guide.md']));
+      assert.match(readFileSync(summary, 'utf8'), /\| docs \| yes \|/);
+    }
   } finally {
     rmSync(directory, {recursive: true, force: true});
   }
@@ -716,20 +829,23 @@ test('workflow routing matches the selection plan and release gate waits for all
     assert.ok(workflow(ci.jobs[group].uses.split('/').at(-1)).on.includes?.('workflow_call') ||
       'workflow_call' in workflow(ci.jobs[group].uses.split('/').at(-1)).on);
   }
-  assert.equal(ci.jobs.changes.steps[0].with['fetch-depth'], 0);
-  assert.equal(ci.jobs.ready.if, 'always()');
+  assert.equal(ci.jobs.changes.steps[0].with['fetch-depth'], "${{ github.event_name == 'workflow_dispatch' && 1 || 0 }}");
+  assert.equal(ci.jobs.changes.if, "github.event_name != 'push' || !github.event.deleted");
+  assert.equal(ci.jobs.ready.if, `always() && (${ci.jobs.changes.if})`);
+  assert.equal(ci.concurrency['cancel-in-progress'], "${{ github.event_name == 'pull_request' }}");
+  assert.match(ci.concurrency.group, /github\.event\.pull_request\.number \|\| github\.run_id/);
   assert.equal(ci.jobs.ready.steps.at(-1).run, 'node scripts/ci-ready.cjs');
-  assert.ok(ci.jobs.ready.needs.includes('distributions'));
-  assert.equal(ci.jobs.distributions.needs, 'changes');
-  assert.equal(ci.jobs.distributions.if, "needs.changes.outputs.full == 'true'");
   assert.equal(ci.jobs.distributions.uses, './.github/workflows/distributions.yml');
   assert.equal(ci.jobs['release-ready'].name, 'Release ready');
   assert.deepEqual(ci.jobs['release-ready'].needs, ['changes', 'ready']);
-  assert.match(ci.jobs['release-ready'].if, /always\(\).*outputs.full == 'true'.*ready.result == 'success'/);
+  assert.match(ci.jobs['release-ready'].if,
+    /always\(\).*event_name == 'workflow_dispatch'.*outputs.full == 'true'.*ready.result == 'success'/);
   assert.ok(!('paths' in ci.on.push) && !('paths-ignore' in ci.on.push));
   assert.ok(!('tags' in ci.on.push) && !('tags-ignore' in ci.on.push));
   assert.deepEqual(workflow('release.yml').on.push.tags, ['v*']);
-  assert.ok(ci.jobs.metadata.steps.some(step => step.run === 'python scripts/check_release.py'));
+  const metadata = ci.jobs.changes.steps.find(step => step.run === 'python scripts/check_release.py');
+  assert.ok(metadata && !metadata.if && !metadata['continue-on-error']);
+  assert.ok(ci.jobs.ready.needs.includes('changes'));
   assert.ok(workflow('javascript.yml').jobs.javascript.steps.some(step => step.run === 'node --test tests/ci.test.cjs'));
   for (const audit of audits) {
     assert.equal(ci.jobs.security.with[audit], '${{ needs.changes.outputs.' + audit + " == 'true' }}");

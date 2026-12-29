@@ -4,12 +4,25 @@ on:
     branches: ['**']
   pull_request:
   workflow_dispatch:
+    inputs:
+      macos-runner:
+        description: Apple silicon image for WebKit and both macOS wheels
+        type: choice
+        default: macos-26
+        options: [macos-26, macos-15]
 permissions:
   contents: read
 
+# A PR always compares the entire branch. Incremental pushes and manual
+# publication runs must finish independently, even when the branch moves.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
-    name: Select checks
+    name: Check release metadata and select checks
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-latest
     outputs:
       plan: ${{ steps.select.outputs.plan }}
@@ -20,23 +33,18 @@ jobs:
       browser: ${{ steps.select.outputs.browser }}
       databases: ${{ steps.select.outputs.databases }}
       compatibility: ${{ steps.select.outputs.compatibility }}
+      distributions: ${{ steps.select.outputs.distributions }}
       security: ${{ steps.select.outputs.security }}
       python-audit: ${{ steps.select.outputs.python-audit }}
       node-audit: ${{ steps.select.outputs.node-audit }}
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && 1 || 0 }}
           persist-credentials: false
+      - run: python scripts/check_release.py
       - id: select
         run: node scripts/select-ci.cjs
-
-  metadata:
-    name: Release metadata
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: python scripts/check_release.py
 
   tests:
     needs: changes
@@ -54,6 +62,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
     uses: ./.github/workflows/browser.yml
+    with:
+      macos-runner: ${{ inputs.macos-runner || 'macos-26' }}
   databases:
     needs: changes
     if: needs.changes.outputs.databases == 'true'
@@ -72,13 +82,15 @@ jobs:
 
   distributions:
     needs: changes
-    if: needs.changes.outputs.full == 'true'
+    if: needs.changes.outputs.distributions == 'true'
     uses: ./.github/workflows/distributions.yml
+    with:
+      macos-runner: ${{ inputs.macos-runner || 'macos-26' }}
 
   ready:
     name: CI ready
-    if: always()
-    needs: [changes, metadata, tests, docs, javascript, browser, databases, compatibility, security, distributions]
+    if: always() && (github.event_name != 'push' || !github.event.deleted)
+    needs: [changes, tests, docs, javascript, browser, databases, compatibility, security, distributions]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -90,7 +102,7 @@ jobs:
   release-ready:
     name: Release ready
     needs: [changes, ready]
-    if: always() && needs.changes.outputs.full == 'true' && needs.ready.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && needs.changes.outputs.full == 'true' && needs.ready.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - run: echo 'All validation groups passed for this commit; release artifacts are built and verified.'

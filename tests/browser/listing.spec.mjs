@@ -52,21 +52,43 @@ test('partial text, independent repeated conditions and removing a chip', async 
   await count(page,3);
 });
 
-test('enum sets and CSV/XLSX downloads include only matching rows', async ({page})=>{
+test('enum sets and CSV/XLSX downloads include only matching rows', async ({page,browserName})=>{
   await open(page,'f.status');await dialog(page).locator('#filter-operator').selectOption('in');
   for(const value of ['pending','paid'])await dialog(page).getByRole('checkbox',{name:value,exact:true}).check();
   await apply(page);await count(page,3);
-  for(const format of ['csv','xlsx']) {
+  // Linux WebKit can render a text attachment inline (microsoft/playwright#43763).
+  // Run CSV last because an inline navigation replaces the filtered listing.
+  for(const format of ['xlsx','csv']) {
     await page.locator('.export-panel summary').click();
     await page.locator('.export-form select[name=export]').selectOption(format);
-    const pending=page.waitForEvent('download');await page.getByRole('button',{name:'Download',exact:true}).click();
-    const download=await pending;expect(download.suggestedFilename()).toBe('entries.'+format);
-    const bytes=await readFile(await download.path());
+    const outcomes=[page.waitForEvent('download').then(download=>({download}))];
+    if(browserName==='webkit' && process.platform==='linux' && format==='csv') {
+      const isCSV=url=>url.searchParams.get('export')==='csv';
+      outcomes.push(Promise.all([
+        page.waitForURL(isCSV),
+        page.waitForResponse(r=>r.request().isNavigationRequest() && isCSV(new URL(r.url()))),
+      ]).then(([,response])=>({response})));
+    }
+    const pending=Promise.race(outcomes);
+    await page.getByRole('button',{name:'Download',exact:true}).click();
+    const {download,response}=await pending;
+    let bytes;
+    if(response) {
+      expect(response.status()).toBe(200);
+      expect(response.headers()['content-disposition']).toBe('attachment; filename="entries.csv"');
+      expect(response.headers()['content-type']).toMatch(/^text\/csv(;|$)/);
+      bytes=await response.body();
+    } else {
+      expect(download.suggestedFilename()).toBe('entries.'+format);
+      bytes=await readFile(await download.path());
+    }
     if(format==='csv') {
       const text=bytes.toString('utf8');expect(text).toContain('Alex Smith');expect(text).toContain('alex Brown');expect(text).not.toContain('Alex%_! Literal');
     } else expect(bytes.subarray(0,2).toString()).toBe('PK');
-    await page.locator('.export-panel summary').click();
-    await expect(page.locator('.export-form')).not.toBeVisible();
+    if(download) {
+      await page.locator('.export-panel summary').click();
+      await expect(page.locator('.export-form')).not.toBeVisible();
+    }
   }
 });
 

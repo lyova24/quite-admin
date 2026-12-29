@@ -21,11 +21,12 @@ GINO checks run separately with `--profile gino`. Version updates do not publish
 
 ## Python support
 
-The supported range is **CPython 3.11–3.15**.
-CI runs the complete SQLite test suite for each version, without `continue-on-error`.
-Every branch push runs the full CI suite, both dependency audits, the documentation
-build and distribution checks. Pull requests select checks affected by changed files;
-an optional manual CI run is also full. See [CI selection and release gates](releases.md#required-checks-and-artifacts).
+The Python test matrix runs the complete SQLite suite and API checks on **CPython 3.11–3.15** without `continue-on-error`. The Python 3.12 job also runs Ruff, the list
+benchmark and tests for optional logging backends.
+Branch pushes and pull requests select checks by changed file. A manual `ci.yml`
+run includes all groups on any branch. Publication requires a manual run on `master`.
+See [CI selection and release gates](releases.md#required-checks-and-artifacts).
+
 Python 3.14.7 and 3.15.2 have also been verified locally.
 Free-threaded builds and alternative Python implementations do not have a separate test matrix.
 
@@ -124,8 +125,9 @@ The separate `pages` workflow publishes this artifact to [quiteadmin.pro](https:
 after a release or a site update for the published version. For a site update,
 the checked commit must remain the tip of `master`. Its complete diff from the
 published release may contain only `docs/`, `site/` and explicitly allowed files.
-Both routes require **CI ready** and **Release ready** and reuse the exact artifact
-from full CI on `master`. Updating the site does not change the package version,
+For either route, run `ci.yml` manually on `master` for the exact commit.
+Once **CI ready** and **Release ready** pass, Pages reuses that run's artifact.
+Updating the site does not change the package version,
 move a tag or upload to PyPI. The `workflow_run` trigger
 keeps deployment on the default branch permitted by the `github-pages` environment.
 See [release policy](releases.md) for the complete deployment conditions.
@@ -161,10 +163,11 @@ runs the browser suite. Demo preparation finishes before the server-readiness ti
 start. CI allows up to 120 seconds for each server to become ready and logs their
 startup output and HTTP readiness probes; local runs retain a 30-second limit.
 Install the pinned browsers first with `npx playwright install --with-deps`.
-The fixture uses only fictional data in a temporary SQLite database. Linux CI runs
-Chromium and Firefox in the official Playwright container matching `@playwright/test`,
-with browser binaries and system libraries included. The container home directory is
-owned by the process user so Firefox can start. WebKit runs natively on macOS.
+The fixture uses only fictional data in a temporary SQLite database.
+On pushes and pull requests, Chromium, Firefox and WebKit run in the official Linux
+container matching `@playwright/test`. It includes the browsers and system libraries.
+The process user owns the home directory so Firefox can start. Manual runs use
+macOS for WebKit to check native CSV and XLSX downloads.
 All browser jobs retain failure screenshots and traces.
 
 Python matrix jobs test the source checkout without building distributions. Full CI
