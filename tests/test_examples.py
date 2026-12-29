@@ -32,9 +32,9 @@ def test_install_examples_accept_project_version(language):
             if "pip install " in line
         ]
 
-    assert install_commands("first-app.md") == [dependencies]
     quickstart = next(dep for dep in dependencies if dep.name == project["name"])
     assert quickstart.extras == {"sqlalchemy", "fastapi"}
+    assert install_commands("quickstart.md") == [[Requirement("quite-admin[sqlalchemy,fastapi]")]]
     legacy = [dep for command in install_commands("gino.md") for dep in command]
     assert {frozenset(dep.extras) for dep in legacy} == {
         frozenset({"gino-legacy", "fastapi"}),

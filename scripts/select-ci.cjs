@@ -18,7 +18,7 @@ function selectJobs(paths, {full = false} = {}) {
       enable(...runtime, 'python-audit');
     } else if (['package.json', 'package-lock.json', '.npmrc', '.node-version', '.nvmrc'].includes(path)) {
       enable('docs', 'javascript', 'browser', 'node-audit');
-    } else if (path.startsWith('docs/') || /\.(md|rst)$/.test(path) || path === 'LICENSE') {
+    } else if (path.startsWith('docs/') || path.startsWith('site/') || /\.(md|rst)$/.test(path) || path === 'LICENSE') {
       enable('docs');
     } else if (path.startsWith('src/quite_admin/static/') || path.startsWith('src/quite_admin/templates/')) {
       enable('tests', 'docs', 'javascript', 'browser', 'compatibility');

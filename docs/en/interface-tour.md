@@ -1,10 +1,9 @@
 # Interface tour
 
-The screenshots show the [local Python example](quickstart.md#run-the-sample-application)
-with fictional records and the default charcoal-and-blue palette. You can also open the
-[browser demo](https://lyova24.github.io/quite-admin/demo/) with `admin` / `admin`.
-Both demos use ordinary admin pages with fictional data. See [demo coverage](browser-demo.md)
-for the features that need the Python application.
+Follow along in the [browser demo](https://quiteadmin.pro/demo/en.html).
+The screenshots show fictional records and the default charcoal-and-blue palette.
+See [demo coverage](browser-demo.md) for features that require a server, or
+[connect quite-admin to your application](quickstart.md) to work with your own models.
 
 Select any screenshot to view it at full size.
 
@@ -14,10 +13,10 @@ Browser tabs identify the section or table without including record values.
 On a narrow screen, select rows and open the bulk actions menu beside the list.
 Its controls fit within the space next to the navigation bar.
 
-The compact sign-in card places the logo beside the application title.
+In your application, the sign-in card places the logo beside the application title.
 Custom logos use the same alignment.
 
-These two examples offer an optional walkthrough after sign-in. **Start tour** begins
+The browser demo offers an optional walkthrough. **Start tour** begins
 navigation and highlights controls on real admin pages; **Not now** or closing the
 invitation leaves the current page in place and is remembered. The walkthrough does
 not create, edit or delete records. **Back** and **Next** move through steps;
@@ -32,9 +31,9 @@ page is dimmed. The spotlight follows scrolling and resizing; page controls rema
 
 The steps cover Home, list controls, a product form, relationships, the existing
 calendar, exports, schema and history. The database-schema step frames the diagram
-with its tables and relationships. The examples opt into this walkthrough;
-ordinary `Admin` instances do not load it. The browser demo accepts `?lang=en` or
-`?lang=ru`; the Python example uses `QUITE_ADMIN_LANGUAGE`.
+with its tables and relationships. The walkthrough is off by default in your application.
+Use the profile menu to switch languages in the browser demo. In your application, set the
+[interface language](customization.md) when creating `Admin`.
 
 [![Sign-in card with the logo beside the title](../assets/screenshots/login.png)](../assets/screenshots/login.png)
 
@@ -58,7 +57,7 @@ Switching between views leaves pinned and recent tables unchanged.
 
 [![Home with the grouped Table list view](../assets/screenshots/home-table-list.png)](../assets/screenshots/home-table-list.png)
 
-Choose **Find a table** or press **Ctrl/⌘ K** on any authenticated page. The search
+Choose **Find a table** or press **Ctrl/⌘ K** on any admin page. The search
 opens with its input focused and matches table labels, technical names and groups.
 Use arrows and Enter to open a result; Escape closes search and returns focus.
 Stars in **Table list**, search results, record-list headings and pinned Home
@@ -79,8 +78,8 @@ works for the current page.
 
 The left navigation is a permanent **3.5 rem icon rail** for Home, Database schema,
 Activity history and custom pages. It has no expandable table panel or resize handle.
-The avatar stays at the bottom: click it to open your name and **Sign out** to its right.
-On authenticated pages other than Home, the header shows the admin logo and title
+Select the avatar at the bottom to open your profile. In your application, select **Sign out** there to end your session.
+On pages other than Home, the header shows the admin logo and title
 on the right. Breadcrumbs use the plain text **Home** link and the current table
 or record for context. Home keeps its branding in the main content.
 
@@ -124,7 +123,7 @@ To inspect existing values, open **Schedules → Catalog launch**. Date is DATE;
 time combines date and time; Time is optional TIME. Select a day in the calendar, then
 save the record. There is no extra calendar Apply step in forms. **More options** reveals
 the original six fractional digits and an optional UTC offset; opening the form preserves
-precision. The example's SQLite columns use naive local values, without a timezone.
+precision. The dates and times in the screenshots use local values without a timezone.
 
 [![Schedule form with a compact calendar and direct time fields](../assets/screenshots/date-time-form.png)](../assets/screenshots/date-time-form.png)
 
@@ -171,39 +170,35 @@ and choose **Deactivate products**. Review the confirmation, then the result for
 record. Each record is processed separately: a failed item does not undo successful
 items. Bulk deletion uses the same confirmation flow.
 
-The Python **Demo accounts** table demonstrates a form-only **New password**, Pydantic
-validation and create/update application services. Create a fictional account with a
-lowercase username and an 8–128 character password. On edit, leave New password empty
-to retain the existing hash. The password and hash are never displayed. These accounts
-do not sign in to the admin. The browser demo keeps this table read-only because it
-does not run the Python services or password hashing.
+**Demo accounts** contains read-only fictional records. These accounts cannot sign in
+to the admin. For account management in your application, use a
+[form-only password field](configuration.md#form-only-input-fields) and
+[application services](extensions.md#per-model-services-and-form-schemas) to validate
+input and hash new passwords on the server.
 
-Try a negative Quantity/Ratio in Field samples or Price in Regional prices: saving
-fails with validation feedback. The Python example enforces this with a pre-write
-hook; the browser uses local checks. [Demo coverage](browser-demo.md) distinguishes
-these local interactions from server authentication, CSRF, authorization and transactions.
+Enter a negative Quantity or Ratio in Field samples or a negative Price in Regional prices.
+The browser checks the value and shows an error. In your application, enforce the
+same rule on the server with a [pre-write hook](extensions.md#write-lifecycle).
 
 ## Find who changed a value
 
 Open **Activity history**. The default **Journal** groups events by day and shows field
-names with **Before / After** values. Your saved price and boolean changes appear under
-your signed-in user; expand an event or **Expand all changes**. The browser demo also
-includes fictional sample events.
+names with **Before / After** values. Expand an event or select **Expand all changes**
+to see your price and switch edits. The browser demo also includes fictional events.
 
 [![Activity journal with field comparisons](../assets/screenshots/activity-history.png)](../assets/screenshots/activity-history.png)
 
-Choose **Add filter → User** and select `admin` in the local Python example, or
-Demo Admin / Olivia Chen in the browser demo. Add **Table**, **Action** or **Result**
+In the browser demo, choose **Add filter → User** and select Demo Admin or
+Olivia Chen. Add **Table**, **Action** or **Result**
 through the same editor as list filters. The period sits in the
 same toolbar: use a quick preset, a **Specific day**, or a **Date range**. Both range
 endpoints include the entire UTC day. Switching to **Table** preserves these selections.
 
 [![History period with two inclusive UTC calendars](../assets/screenshots/activity-period.png)](../assets/screenshots/activity-period.png)
 
-The Python example sets `history_level="audit"`: try signing in, exporting CSV or
-submitting an invalid value to inspect authentication, export and failed-write events
-alongside committed changes. The library's default remains `"changes"`; `"all"` also
-records reads. Its default SQLite file needs a persistent writable directory;
+In your application, the default `history_level="changes"` records committed changes.
+Set `history_level="audit"` to also record sign-ins, exports and failed writes.
+The `"all"` level includes reads. The default SQLite file needs a persistent writable directory.
 SQLite/PostgreSQL/MySQL storage is configurable.
 `Admin(history_enabled=False, ...)` disables the feature. Read
 [storage and history](storage.md) for permissions, redaction, backups and durability limits.
@@ -211,14 +206,14 @@ SQLite/PostgreSQL/MySQL storage is configurable.
 ## Navigate and export
 
 On Home, choose **Table list** and select a table from its group. Collapse groups you
-do not need to keep the list compact. **Orders** illustrates cursor-style paging; its
-real ASGI counterpart uses database keysets and signed cursors without exact counts.
+do not need to keep the list compact. **Orders** illustrates cursor-style paging.
+In your application, [cursor pagination](configuration.md#large-collections-and-query-deadlines)
+uses database keysets and signed cursors without an exact count.
 
 In **Products**, apply a filter, open **Export data**, select columns and download CSV.
-It contains all matches, including other pages. Related columns such as Tags → Name
-are available in both demos; multiple linked values occupy separate lines in one CSV
-cell. Use the local ASGI example for **XLSX** and database batching;
-[exports](exports.md) documents limits and batching.
+It contains all matches, including other pages. Select **Tags → Name** to put multiple
+linked values on separate lines in one CSV cell. See [exports](exports.md) for
+**XLSX**, database batching and export limits in your application.
 
 Finally, change a product's tags on its record page and explore **Database schema**:
 expand fields, toggle **N:M** to reveal `product_tags`, and move a table. **Auto layout**

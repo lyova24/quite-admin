@@ -12,8 +12,7 @@
 
 | Ваш следующий шаг | Куда перейти |
 | --- | --- |
-| Познакомиться с интерфейсом без установки | [Открыть браузерное демо](https://lyova24.github.io/quite-admin/demo/), `admin` / `admin` |
-| Запустить готовое Python-приложение | [Ваша первая админка](first-app.md): три связанные модели, вход и SQLite |
+| Познакомиться с интерфейсом без установки | [Открыть браузерное демо](https://quiteadmin.pro/demo/ru.html) |
 | Подключить готовые модели | [Подключение к своему приложению](quickstart.md): FastAPI или Litestar |
 
 [English](../en/index.md) · [GitHub](https://github.com/lyova24/quite-admin) · [PyPI](https://pypi.org/project/quite-admin/)

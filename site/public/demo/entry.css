@@ -1,0 +1,3 @@
+.demo-home { display: inline-block; color: var(--accent); font-size: var(--text-sm); }
+.home .demo-home { margin-bottom: 1.25rem; }
+.profile-popover .demo-home { padding: .5rem; }

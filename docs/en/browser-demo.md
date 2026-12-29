@@ -1,17 +1,13 @@
 # Browser demo
 
-[Open the demo](https://lyova24.github.io/quite-admin/demo/), then use `admin` / `admin`.
-The demo uses the ordinary admin Home, table lists and record forms. After sign-in,
-an optional walkthrough invitation offers **Start tour** or **Not now**. Navigation and
-highlighting begin only after you choose Start tour. Declining or closing the invitation
-is remembered; choose **Start tour** in the profile menu to reopen it when wanted.
-The walkthrough only visits real pages and explains controls; it does not save records.
-Use **Back**, **Next**, **Skip tour** and **Finish** to control it. Closing or skipping
-is remembered too. Progress continues across its own navigation and reloads in the
-same tab; a new tab does not start it automatically.
+[Open the demo](https://quiteadmin.pro/demo/en.html) to go straight to the admin home page.
+Choose **Start tour** for a guided walkthrough or **Not now** to explore on your own.
+The tour highlights controls on each page without changing records. Use **Back**,
+**Next**, **Skip tour** and **Finish** to navigate. The demo remembers if you dismiss
+or skip the tour. You can restart it from the profile menu.
 
-For an English or Russian demo, open with `?lang=en` or `?lang=ru`. Otherwise it uses
-the saved language or browser language.
+The tour keeps your place when you reload the same tab. It won’t start automatically
+in a new tab. To switch between English and Russian, open the profile menu.
 
 For editable dates, choose **Table list → Schedules → Create record**, or find Schedules
 with **Find a table**. The form contains **Date**, **Date and time** and optional **Time**.
@@ -19,7 +15,6 @@ Click the calendar icon next to Date or the date part of Date and time to open t
 existing in-page calendar. Enter a title, fill the required values and choose
 **Create record** to save your own fictional record.
 
-The documentation site workflow builds and deploys the demo at `/demo/`.
 Follow the [interface tour](interface-tour.md) for screenshots and a complete walkthrough.
 
 ## What to try
@@ -37,7 +32,7 @@ Follow the [interface tour](interface-tour.md) for screenshots and a complete wa
 | Regional prices | Composite Region + SKU record keys, numeric validation and read-only key fields after creation |
 | Price alerts | Select a Regional Price through one required relationship backed by Region + SKU; search by its complete JSON key |
 | Reference rates | A view-only table without create, save or delete controls |
-| Demo accounts | View fictional accounts; create/edit services and password handling require the Python example |
+| Demo accounts | View fictional accounts. Creating and editing accounts and handling passwords require server-side services |
 | Bulk actions | Select products, open Bulk actions, choose Deactivate products or Delete selected records, review confirmation and per-record results |
 | Background jobs | In Products, filter Active to True. Open **Bulk actions**, choose **Deactivate products** and select **All matching records**. Check the count across all pages, then choose **Start job** |
 | Export data | Select scalar or related columns and download CSV for all matching records, including other pages |
@@ -66,7 +61,7 @@ Regional prices shows the reverse Alerts relationship; required alerts cannot be
 
 After confirming an [import](exports.md#import-jobs), follow **Data import** under
 **Background jobs** on the same table. Open **Import results** when it finishes.
-Keep a signed-in demo tab open to run the local queue. A reload resumes saved jobs
+Keep a demo tab open to run the local queue. A reload resumes saved jobs
 if browser storage is available. Large jobs can exceed its quota. Use smaller files
 and fictional data.
 
@@ -84,15 +79,15 @@ own browser copy of the fictional data.
 
 ## Browser and server coverage
 
-This is a standalone JavaScript demonstration. Schemas, fictional seed data, field policies,
-action metadata and period markup are exported from the actual example application's
-adapter/templates. CSS and the date, form, JSON, boolean, value-display, inline-edit,
+This is a standalone JavaScript demonstration. The build exports schemas, fictional seed data,
+field policies, action metadata and period markup from the Python adapter and templates.
+CSS and the date, form, JSON, boolean, value-display, inline-edit,
 filter, relationship, bulk-selection and schema runtimes come from the Python package.
 The fixed demo store and its request transport run in JavaScript.
 
 | Available in the browser demo | Requires the real ASGI application |
 | --- | --- |
-| Local before/after history, user/date filters and both views, including local record/bulk actions | Durable SQLite/PostgreSQL/MySQL storage, `quiteadmin_` tables, initialization and permissions/redaction; the Python example uses `history_level="audit"` to include authentication, exports and failed writes |
+| Local before/after history, user/date filters and both views, including local record/bulk actions | Durable SQLite/PostgreSQL/MySQL storage, access controls and redaction. Set `history_level="audit"` to include authentication, exports and failed writes |
 | Timed batches over a local selection, progress and retries in the browser | Server-side background execution and permission checks independent of open browser tabs |
 | Cursor-style navigation over fictional records | Database keyset queries without COUNT/OFFSET and signed, expiring cursors |
 | Summaries over matching local records | A database aggregate query with server-side permissions and filters |
@@ -101,38 +96,20 @@ The fixed demo store and its request transport run in JavaScript.
 | View-only metadata, record action effects and bulk confirmation/results over local records | Server authorization on every request, Python action handlers and database transactions |
 | Read-only Demo accounts | Form-only password input, Pydantic validation, create/update application services and password hashing |
 
-The browser does not run FastAPI, Litestar, an ORM or an authentication server. The
-`admin` / `admin` login is an interface fixture. It does not verify authentication,
+The browser does not run FastAPI, Litestar, an ORM or an authentication server.
+The demo does not verify authentication,
 CSRF, server authorization, durable auditing or database compatibility. No real session
-cookies, passwords, production secrets or application records are exported. The browser's
-Demo accounts cannot be created, edited or deleted; use the Python application for those services.
+cookies, passwords, production secrets or application records are exported. Demo accounts
+are read-only fictional records. They cannot sign in to the admin.
 
-For those features, run the [local ASGI example](quickstart.md#run-the-sample-application)
-and open its tables through Home or Find a table. It includes the same fields and
-relationships, real record/bulk actions, application-service forms, hooks, activity storage
-and CSV/XLSX exports. The Demo accounts are sample data, separate from admin sign-in.
+To use server-side features, [connect quite-admin to your FastAPI or Litestar application](quickstart.md).
 See [storage](storage.md), [configuration](configuration.md), [application services](extensions.md)
 and [exports](exports.md) for setup and guarantees. Raw SQL editing and a dashboard builder
 are not implemented features.
 
 ## Build locally
 
-```bash
-uv sync --locked
-npm ci
-npm run docs:build
-npm run demo:test
-npm run docs:serve
-```
-
-Open [localhost:8001/demo/](http://localhost:8001/demo/). The builder always creates a
-disposable SQLite database and random temporary credentials; it never connects to the
-host application's DB. Output lives in `build/docs/demo`; hash navigation works under a
-repository URL prefix without server-side route fallback. Rebuild the demo after rebuilding
-documentation, which replaces the output directory.
-
-Node contract tests cover relations and rollback, stale saves, persisted activity and
-inclusive dates, seed upgrades, composite keys, local permissions/actions, cursor windows,
-CSV escaping, filters and schema layout. Python integration tests exercise the example's
-custom controls, hooks and account services. The site's existing deployment artifact
-includes the complete browser output.
+The [development guide](development.md#build-the-diplodoc-documentation) covers building
+the documentation and testing the demo. The builder creates a disposable SQLite
+database and random temporary credentials. It never connects to your application's database.
+Rebuild the demo after the documentation because the documentation build clears the output directory.

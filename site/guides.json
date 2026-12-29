@@ -1,0 +1,222 @@
+{
+  "en": {
+    "index": {
+      "title": "FastAPI and Litestar admin panel documentation",
+      "description": "Start with the browser demo or connect quite-admin to an existing app. Follow the guides to configure fields, edit related records and export data."
+    },
+    "quickstart": {
+      "title": "Add an admin panel to FastAPI or Litestar",
+      "description": "Install quite-admin, connect your SQLAlchemy or SQLModel models and open /admin/ in your existing app. Includes examples for FastAPI and Litestar."
+    },
+    "browser-demo": {
+      "title": "Browser demo of the admin panel",
+      "description": "Edit a product price, update a customer from an order form and compare changes in the activity log. The demo uses sample data and runs without Python."
+    },
+    "interface-tour": {
+      "title": "Admin interface tour with screenshots",
+      "description": "Follow the screenshots to find a table, edit a cell, update JSON and check who changed a record. See where to filter and export the results."
+    },
+    "integration": {
+      "title": "ORM adapters and SQL reflection",
+      "description": "Connect SQLAlchemy, SQLModel, Tortoise ORM, Peewee or GINO to quite-admin. Without ORM models, use SQL reflection to discover database tables."
+    },
+    "gino": {
+      "title": "GINO and PostgreSQL admin setup",
+      "description": "Install the GINO 1.0.x adapter in a separate environment, connect PostgreSQL with asyncpg and use existing models in FastAPI or Litestar."
+    },
+    "configuration": {
+      "title": "Configure tables, columns and form fields",
+      "description": "Register tables, group them in the menu and choose which fields users can see or edit. Configure inline editing and query limits for large tables."
+    },
+    "filters": {
+      "title": "Search, filter and summarize table records",
+      "description": "Find orders by customer, combine date and status filters, and total all matching rows. Choose which fields support search and grouping."
+    },
+    "relationships": {
+      "title": "Edit related records in admin forms",
+      "description": "Search by name or ID, select one or more related records and edit a customer in the side panel while keeping your order form open."
+    },
+    "exports": {
+      "title": "Import and export data with CSV and XLSX",
+      "description": "Export filtered rows with columns from related tables. Enable imports, preview changes, check for errors and track the job after confirmation."
+    },
+    "database-schema": {
+      "title": "Explore an interactive database schema diagram",
+      "description": "Select tables, expand fields and trace many-to-many relationships. See how large schemas and field permissions affect the diagram."
+    },
+    "customization": {
+      "title": "Set the admin language, name and colors",
+      "description": "Choose English or Russian, set your admin title and description, and customize the color palette. Use the same translations in your own templates."
+    },
+    "styling": {
+      "title": "Customize admin layout and styles with CSS",
+      "description": "Load a stylesheet, adjust table density and typography with CSS variables, and override templates to change the layout without a frontend build."
+    },
+    "custom-pages": {
+      "title": "Add custom admin pages and Jinja2 templates",
+      "description": "Build an order report with a permission check and an async callback. Add the page to the admin menu or override a built-in screen with a template."
+    },
+    "field-widgets": {
+      "title": "Form controls and custom field widgets",
+      "description": "Display links and JSON in tables, build custom form controls and parse submitted values. Add a password field without changing the model."
+    },
+    "extensions": {
+      "title": "Write hooks, bulk actions and background jobs",
+      "description": "Use Python hooks, application services and Pydantic forms to validate changes. Add actions for one record, selected rows or all matching records."
+    },
+    "custom-adapters": {
+      "title": "Build a custom data adapter for another ORM",
+      "description": "Implement the Python adapter methods for your ORM, document database or repository. Add relationship filters, summaries and concurrent edit checks."
+    },
+    "deployment": {
+      "title": "Deploy an admin panel with FastAPI or Litestar",
+      "description": "Set up accounts, HTTPS sessions and persistent storage. Review write permissions and test sign-in and activity history after deployment."
+    },
+    "authentication": {
+      "title": "Admin authentication, permissions and sessions",
+      "description": "Connect your app's user accounts or set up local passwords. Control access to table operations and review how sessions and CSRF protection work."
+    },
+    "storage": {
+      "title": "Admin storage and change history",
+      "description": "Store the activity log in SQLite, PostgreSQL or MySQL. Choose which events to record, compare changes and set a retention period."
+    },
+    "logging": {
+      "title": "Admin logging in FastAPI and Litestar",
+      "description": "Send admin events to your Python logger. Examples cover Uvicorn, Litestar LoggingConfig, structlog and request logging middleware."
+    },
+    "data-safety": {
+      "title": "Database compatibility and query limits",
+      "description": "Compare ORM adapter support for SQLite, PostgreSQL and MySQL. Check query limits, integer ranges and how transactions roll back after a failed write."
+    },
+    "dependency-compatibility": {
+      "title": "Supported Python, framework and ORM versions",
+      "description": "Check compatible versions of FastAPI, Litestar and ORM packages for CPython 3.11–3.15. Run the tests with the oldest and newest supported dependencies."
+    },
+    "api-stability": {
+      "title": "Public Python API and compatibility guarantees",
+      "description": "Check which imports, signatures and defaults patch releases preserve. Find adapter and template API versions and rules for removing deprecated features."
+    },
+    "architecture": {
+      "title": "ASGI request lifecycle and adapter contracts",
+      "description": "Trace a write from FastAPI or Litestar through permission checks to the data adapter. Compare SQL reflection with ORM access and application services."
+    },
+    "development": {
+      "title": "Local development and testing for contributors",
+      "description": "Set up the repository with uv, run pytest and Playwright, build the bilingual Diplodoc site and check the installed Python package."
+    },
+    "releases": {
+      "title": "Versioning and publishing releases to PyPI",
+      "description": "Choose a version, check the changelog and verify CI artifacts. Follow the release workflow for GitHub, documentation and PyPI Trusted Publishing."
+    }
+  },
+  "ru": {
+    "index": {
+      "title": "Документация админки для FastAPI и Litestar",
+      "description": "Откройте демо или подключите quite-admin к своему приложению. В руководствах показано, как настроить поля, редактировать связи и выгружать данные."
+    },
+    "quickstart": {
+      "title": "Как подключить админку к FastAPI или Litestar",
+      "description": "Установите quite-admin, подключите модели SQLAlchemy или SQLModel и откройте /admin/ в своём приложении. Примеры кода для FastAPI и Litestar."
+    },
+    "browser-demo": {
+      "title": "Демо админки в браузере",
+      "description": "Измените цену товара и данные клиента в демо. Сравните значения до и после правки в истории действий. Устанавливать Python не нужно."
+    },
+    "interface-tour": {
+      "title": "Обзор интерфейса админки со скриншотами",
+      "description": "На скриншотах показано, как найти таблицу, изменить ячейку, отредактировать JSON, проверить автора правки и выгрузить данные с учётом фильтров."
+    },
+    "integration": {
+      "title": "Адаптеры ORM и SQL reflection",
+      "description": "Подключите SQLAlchemy, SQLModel, Tortoise ORM, Peewee или GINO к quite-admin. Если моделей нет, загрузите структуру таблиц из базы через SQL reflection."
+    },
+    "gino": {
+      "title": "Настройка админки для GINO и PostgreSQL",
+      "description": "Установите адаптер GINO 1.0.x в отдельном окружении и подключите PostgreSQL через asyncpg. Используйте свои модели в FastAPI или Litestar."
+    },
+    "configuration": {
+      "title": "Настройка таблиц, столбцов и полей форм",
+      "description": "Объедините таблицы в группы, выберите поля для просмотра и изменения. Настройте правку ячеек в списке и ограничения запросов к большим таблицам."
+    },
+    "filters": {
+      "title": "Поиск, фильтры и итоги по выборке",
+      "description": "Найдите заказы клиента, задайте период и статус, посчитайте сумму по всей выборке. Укажите, какие поля доступны для поиска и группировки."
+    },
+    "relationships": {
+      "title": "Редактирование связанных записей в формах",
+      "description": "Найдите одну или несколько записей по имени или ID. Измените данные клиента в боковой панели, сохранив введённые в форму заказа значения."
+    },
+    "exports": {
+      "title": "Импорт и экспорт данных в CSV и XLSX",
+      "description": "Выгрузите выборку со столбцами из связанных таблиц. Включите импорт, проверьте изменения и ошибки до подтверждения, затем следите за ходом задачи."
+    },
+    "database-schema": {
+      "title": "Интерактивная схема базы данных",
+      "description": "Выберите таблицы, раскройте поля и проследите связи «многие ко многим». Узнайте, как схема учитывает права доступа и показывает большие базы."
+    },
+    "customization": {
+      "title": "Язык, название и цвета админки",
+      "description": "Выберите русский или английский язык, задайте название и описание админки, настройте палитру. Используйте встроенные переводы в своих шаблонах."
+    },
+    "styling": {
+      "title": "Настройка оформления админки с помощью CSS",
+      "description": "Подключите свои стили, измените плотность таблиц и шрифты через CSS-переменные. Замените шаблоны, чтобы поменять вёрстку без сборки фронтенда."
+    },
+    "custom-pages": {
+      "title": "Свои страницы админки и шаблоны Jinja2",
+      "description": "Создайте отчёт по заказам с проверкой прав и асинхронной загрузкой данных. Добавьте страницу в меню или замените шаблон встроенного экрана."
+    },
+    "field-widgets": {
+      "title": "Виджеты полей и элементы форм",
+      "description": "Настройте отображение ссылок и JSON в таблицах. Создайте свой виджет для ввода данных или добавьте в форму поле пароля без изменения модели."
+    },
+    "extensions": {
+      "title": "Хуки, массовые действия и фоновые задачи",
+      "description": "Проверяйте изменения с помощью хуков, сервисов приложения и форм Pydantic. Добавьте действия для одной записи, отмеченных строк или всей выборки."
+    },
+    "custom-adapters": {
+      "title": "Как написать адаптер для своей ORM",
+      "description": "Реализуйте методы адаптера для ORM, документной базы или репозитория приложения. Добавьте фильтры по связям, расчёт итогов и проверку конфликтов правок."
+    },
+    "deployment": {
+      "title": "Развёртывание админки на FastAPI или Litestar",
+      "description": "Настройте учётные записи, сессии по HTTPS и постоянное хранилище. Проверьте права на изменение данных, вход и историю действий после развёртывания."
+    },
+    "authentication": {
+      "title": "Аутентификация, права доступа и сессии",
+      "description": "Подключите аккаунты приложения или настройте вход по паролю. Задайте права на операции с таблицами и узнайте, как работают сессии и защита от CSRF."
+    },
+    "storage": {
+      "title": "Хранилище админки и история изменений",
+      "description": "Сохраняйте историю действий в SQLite, PostgreSQL или MySQL. Выберите события для записи, сравните значения до и после правки и задайте срок хранения."
+    },
+    "logging": {
+      "title": "Логирование в FastAPI и Litestar",
+      "description": "Настройте журнал событий админки и логирование HTTP-запросов в Python. Примеры для Uvicorn, Litestar LoggingConfig и structlog."
+    },
+    "data-safety": {
+      "title": "Совместимость с СУБД и ограничения запросов",
+      "description": "Сравните поддержку SQLite, PostgreSQL и MySQL в адаптерах ORM. В справочнике указаны лимиты запросов, диапазоны целых чисел и условия отката транзакций."
+    },
+    "dependency-compatibility": {
+      "title": "Версии Python, фреймворков и ORM",
+      "description": "Проверьте совместимость FastAPI, Litestar и ORM с CPython 3.11–3.15. Запустите тесты с минимальными и последними поддерживаемыми версиями зависимостей."
+    },
+    "api-stability": {
+      "title": "Публичный API и гарантии совместимости",
+      "description": "Проверьте, какие импорты и сигнатуры сохраняются в патчах, какие версии API используют адаптеры и шаблоны и когда можно удалить устаревшие функции."
+    },
+    "architecture": {
+      "title": "Архитектура ASGI и контракты адаптеров",
+      "description": "Проследите путь запроса от FastAPI или Litestar до записи в базу. Сравните доступ к данным через SQL reflection, модели ORM и сервисы приложения."
+    },
+    "development": {
+      "title": "Локальная разработка и тестирование библиотеки",
+      "description": "Подготовьте окружение с uv, запустите pytest и Playwright, соберите документацию на двух языках в Diplodoc и проверьте установленный пакет Python."
+    },
+    "releases": {
+      "title": "Версионирование и публикация релизов в PyPI",
+      "description": "Выберите версию, проверьте список изменений и артефакты CI. Выпустите релиз на GitHub, опубликуйте документацию и пакет в PyPI через Trusted Publishing."
+    }
+  }
+}
