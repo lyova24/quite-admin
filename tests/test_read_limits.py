@@ -105,9 +105,14 @@ async def test_deadline_covers_records_exports_and_post_commit_reads(web_backend
     key = {"id": record["id"]}
     path = "/admin/models/items/" + adapter.describe(model).record_key(record)
     native_get, native_list = adapter.get, adapter.list
+    cancelled = asyncio.Event()
 
     async def blocked(*args, **kwargs):
-        await asyncio.Event().wait()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cancelled.set()
+            raise
 
     async with AsyncClient(transport=ASGITransport(app=host), base_url="http://test") as client:
         await login(client)
@@ -124,6 +129,9 @@ async def test_deadline_covers_records_exports_and_post_commit_reads(web_backend
         admin.register(model, options=ModelOptions(pagination="cursor"))
         assert (await client.get("/admin/models/items/")).status_code == 504
         adapter.list_window = native_window
+        # Real reads (including the lookup before the action) can take longer
+        # than the deliberately short deadline on a busy runner.
+        admin._read_limits.timeout = 2
 
         async def slow_create(operation, payload):
             await asyncio.sleep(0.04)
@@ -140,6 +148,9 @@ async def test_deadline_covers_records_exports_and_post_commit_reads(web_backend
 
         async def rename(operation):
             await adapter.update(model, key, {"name": "Committed"})
+            # Only the history lookup after the commit should time out.
+            cancelled.clear()
+            admin._read_limits.timeout = 0.1
             adapter.get = blocked
 
         admin.register(
@@ -148,7 +159,10 @@ async def test_deadline_covers_records_exports_and_post_commit_reads(web_backend
         page = await client.get(path)
         response = await client.post(path + "/actions/rename", data={"__csrf": csrf(page)})
         assert response.status_code == 303
+        assert cancelled.is_set()
+        assert admin._read_limits.slots.value == 1
         adapter.get = native_get
+        admin._read_limits.timeout = 2
         assert (await native_get(model, key))["name"] == "Committed"
         assert (await client.get(path)).status_code == 200
 
