@@ -12,16 +12,20 @@ permissions:
 jobs:
   native:
     name: Build and test ${{ matrix.target }} wheels
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.target == 'macosx' && (inputs.macos-runner || 'macos-26') ||
+          matrix.target == 'win_amd64' && 'windows-2025' ||
+          matrix.target == 'manylinux_aarch64' && 'ubuntu-24.04-arm' ||
+          'ubuntu-24.04' }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {os: ubuntu-24.04, target: manylinux_x86_64}
-          - {os: ubuntu-24.04-arm, target: manylinux_aarch64}
-          - os: ${{ inputs.macos-runner || 'macos-26' }}
-            target: macosx
-          - {os: windows-2025, target: win_amd64}
+        target: [manylinux_x86_64, manylinux_aarch64, win_amd64, macosx]
+        platforms:
+          - ${{ github.event_name == 'workflow_dispatch' && 'all' || 'linux-windows' }}
+        # Exclude the Mac before scheduling. A step condition still queues a VM.
+        exclude:
+          - {target: macosx, platforms: linux-windows}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -68,11 +72,12 @@ jobs:
           pattern: native-*
           merge-multiple: true
           path: dist
-      - name: Check metadata and clean installations before releasing
+      - name: Check the exact platform set, metadata and clean installations
         run: |
           uvx --from 'twine>=6,<7' twine check --strict dist/*
-          uv run --no-project python scripts/check_distributions.py --require-native
+          uv run --no-project python scripts/check_distributions.py --require-native ${{ github.event_name == 'workflow_dispatch' && 'all' || 'linux-windows' }}
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
         with:
           name: quite-admin-distributions
           path: |

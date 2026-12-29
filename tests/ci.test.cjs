@@ -261,15 +261,23 @@ test('automatic browser checks use the pinned Linux image and manual WebKit uses
   }
 });
 
-test('one Apple silicon runner tests both macOS wheels, including Intel under Rosetta', () => {
+test('only manual builds request a Mac and verify both macOS wheels on that runner', () => {
   const {native} = workflow('distributions.yml').jobs;
-  assert.equal(native['runs-on'], '${{ matrix.os }}');
-  assert.deepEqual(native.strategy.matrix.include, [
-    {os: 'ubuntu-24.04', target: 'manylinux_x86_64'},
-    {os: 'ubuntu-24.04-arm', target: 'manylinux_aarch64'},
-    {os: "${{ inputs.macos-runner || 'macos-26' }}", target: 'macosx'},
-    {os: 'windows-2025', target: 'win_amd64'},
-  ]);
+  const matrix = native.strategy.matrix;
+  assert.deepEqual(matrix.platforms, ["${{ github.event_name == 'workflow_dispatch' && 'all' || 'linux-windows' }}"]);
+  assert.deepEqual(matrix.exclude, [{target: 'macosx', platforms: 'linux-windows'}]);
+  assert.ok(!matrix.include, 'An include could add back the excluded macOS job');
+  const runner = new Function('matrix', 'inputs',
+    'return ' + native['runs-on'].slice(3, -2).replaceAll('inputs.macos-runner', 'inputs.os'));
+  const automatic = {manylinux_x86_64: 'ubuntu-24.04', manylinux_aarch64: 'ubuntu-24.04-arm', win_amd64: 'windows-2025'};
+  for (const platforms of ['linux-windows', 'all']) {
+    for (const os of ['macos-26', 'macos-15']) {
+      const targets = matrix.target.filter(target =>
+        !matrix.exclude.some(row => row.platforms === platforms && row.target === target));
+      const runners = Object.fromEntries(targets.map(target => [target, runner({target}, {os})]));
+      assert.deepEqual(runners, platforms === 'all' ? {...automatic, macosx: os} : automatic);
+    }
+  }
   const build = native.steps.find(step => step.uses?.startsWith('pypa/cibuildwheel@'));
   const rosetta = native.steps.find(step => step.if === "matrix.target == 'macosx'");
   assert.ok(native.steps.indexOf(rosetta) < native.steps.indexOf(build));
@@ -303,10 +311,13 @@ test('full CI verifies the universal pair and all native wheels before uploading
   assert.ok(checkIndex > steps.indexOf(builds[0]));
   assert.ok(checkIndex > steps.indexOf(download));
   assert.match(steps[checkIndex].run, /twine check --strict dist\/\*/);
-  assert.match(steps[checkIndex].run, /uv run --no-project python scripts\/check_distributions\.py --require-native/);
+  assert.ok(!steps[checkIndex].if && !steps[checkIndex]['continue-on-error']);
+  assert.ok(steps[checkIndex].run.includes('uv run --no-project python scripts/check_distributions.py ' +
+    "--require-native ${{ github.event_name == 'workflow_dispatch' && 'all' || 'linux-windows' }}"));
   const uploadIndex = steps.findIndex(step => step.uses?.startsWith('actions/upload-artifact@'));
   assert.ok(uploadIndex > checkIndex);
   assert.equal(steps[uploadIndex].with.name, 'quite-admin-distributions');
+  assert.equal(steps[uploadIndex].if, "github.event_name == 'workflow_dispatch'");
   assert.deepEqual(steps[uploadIndex].with.path.trim().split('\n'), ['dist/*.whl', 'dist/*.tar.gz']);
   assert.equal(steps[uploadIndex].with['if-no-files-found'], 'error');
 });

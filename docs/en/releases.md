@@ -85,6 +85,11 @@ and Windows (x64). CI installs each wheel and tests its CSV and XLSX writers.
 One Apple silicon runner builds both macOS wheels and tests the Intel wheel
 through Rosetta. The job fails if Rosetta is unavailable.
 
+When a push or PR selects distributions, CI checks the universal wheel, sdist,
+both Linux wheels and the Windows wheel without requesting a Mac. Manual runs
+also require both macOS wheels. Only a manual run can upload the complete
+`quite-admin-distributions` artifact.
+
 The distribution workflow runs strict Twine checks and uses
 `scripts/check_distributions.py` to verify the complete set of files, clean
 installations, packaged resources and FastAPI/Litestar mounting. All distributions
@@ -170,7 +175,7 @@ EN/RU docs build, demo export, site build and Chromium tests.
 | `tests/browser_app.py` | Python and browsers |
 | Node tests | JavaScript |
 | Playwright specs or config | Browsers |
-| `native/` | Distributions for all platforms |
+| `native/` | Universal wheel, sdist, Linux and Windows wheels |
 | `src/quite_admin/exports.py`, `tests/test_exports.py` or `tests/test_spreadsheets.py` | Also test distributions to exercise the compiled encoders |
 | `scripts/build_speedups.py` or `scripts/check_distributions.py` | Python and distributions |
 | `pyproject.toml` | Python, databases, compatibility, JavaScript, browsers, site and Python audit |

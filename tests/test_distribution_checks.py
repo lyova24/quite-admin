@@ -52,20 +52,23 @@ def test_release_requires_all_platforms_with_matching_abi_and_binary(tmp_path):
             if suffix:
                 archive.writestr("quite_admin/_speedups" + suffix, b"extension")
 
-    for platform in (
-        "manylinux_2_17_x86_64.manylinux2014_x86_64",
-        "manylinux_2_28_aarch64",
-        "macosx_11_0_arm64",
-        "macosx_10_13_x86_64",
-    ):
-        write_wheel(platform)
+    write_wheel("manylinux_2_17_x86_64.manylinux2014_x86_64")
+    write_wheel("manylinux_2_28_aarch64")
     with pytest.raises(SystemExit, match="Missing native wheels.*win_amd64"):
-        check_native_wheels(tmp_path, "1.2.3")
+        check_native_wheels(tmp_path, "1.2.3", include_macos=False)
     for suffix in ("", ".abi3.so"):
         write_wheel("win_amd64", suffix)
         with pytest.raises(SystemExit, match="Invalid native wheel"):
             check_native_wheels(tmp_path, "1.2.3")
     write_wheel("win_amd64", ".pyd")
+    check_native_wheels(tmp_path, "1.2.3", include_macos=False)
+    with pytest.raises(SystemExit, match="Missing native wheels.*macosx_arm64.*macosx_x86_64"):
+        check_native_wheels(tmp_path, "1.2.3")
+    write_wheel("macosx_10_13_x86_64")
+    with pytest.raises(SystemExit, match="Unexpected or duplicate wheel target"):
+        check_native_wheels(tmp_path, "1.2.3", include_macos=False)
+    with pytest.raises(SystemExit, match="Missing native wheels.*macosx_arm64"):
+        check_native_wheels(tmp_path, "1.2.3")
     write_wheel("macosx_11_0_arm64", ".pyd")
     with pytest.raises(SystemExit, match="Invalid native wheel"):
         check_native_wheels(tmp_path, "1.2.3")

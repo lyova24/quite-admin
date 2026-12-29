@@ -87,6 +87,11 @@ SHA тега. Учитывается последний запуск для эт
 Одна машина на Apple silicon собирает оба wheel для macOS и проверяет версию
 для Intel через Rosetta. Если Rosetta недоступна, задание завершается ошибкой.
 
+Если при пуше или в PR выбрана проверка дистрибутивов, CI проверяет универсальный
+wheel, архив исходников, оба wheel для Linux и wheel для Windows без запуска macOS.
+При ручном запуске дополнительно обязательны оба wheel для macOS. Только ручной
+запуск может загрузить полный артефакт `quite-admin-distributions`.
+
 Workflow дистрибутивов запускает строгую проверку Twine и с помощью
 `scripts/check_distributions.py` проверяет комплектность файлов, чистые установки,
 ресурсы и подключение FastAPI/Litestar. Все дистрибутивы должны использовать метаданные
@@ -173,7 +178,7 @@ uv add 'quite-admin[sqlalchemy,litestar]'
 | `tests/browser_app.py` | Python и браузеры |
 | Тесты Node.js | JavaScript |
 | Сценарии или конфигурация Playwright | Браузеры |
-| `native/` | Дистрибутивы для всех платформ |
+| `native/` | Универсальный wheel, архив исходников и wheel для Linux и Windows |
 | `src/quite_admin/exports.py`, `tests/test_exports.py` или `tests/test_spreadsheets.py` | Дополнительно проверяются дистрибутивы с расширением на C |
 | `scripts/build_speedups.py` или `scripts/check_distributions.py` | Python и дистрибутивы |
 | `pyproject.toml` | Python, БД, совместимость, JavaScript, браузеры, сайт и аудит Python |

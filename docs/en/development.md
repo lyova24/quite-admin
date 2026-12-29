@@ -170,10 +170,12 @@ The process user owns the home directory so Firefox can start. Manual runs use
 macOS for WebKit to check native CSV and XLSX downloads.
 All browser jobs retain failure screenshots and traces.
 
-Python matrix jobs test the source checkout without building distributions. Full CI
+Python matrix jobs test the source checkout without building distributions. Automatic
+distribution checks cover Linux and Windows, the universal wheel and sdist. Manual CI
 checks the universal wheel and sdist in clean environments, including packaged resources
 and FastAPI/Litestar mounting. It also builds and tests platform wheels with the C
-extension. CI saves all verified files in `quite-admin-distributions`. After a
+extension for all platforms, including macOS. Manual CI saves all verified files in
+`quite-admin-distributions`. After a
 validated GitHub release, `pypi.yml` passes those files to its isolated upload job
 without rebuilding them. See [publishing](releases.md) for target platforms.
 

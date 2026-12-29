@@ -93,15 +93,11 @@ def check_sdist_files(root: Path, archive: tarfile.TarFile, version: str) -> Non
             raise SystemExit(f"Untracked or unsupported file in sdist: {member.name!r}")
 
 
-def check_native_wheels(directory: Path, version: str) -> None:
-    """Each installed wheel was tested for its architecture. Check the combined release set."""
-    expected = {
-        "manylinux_x86_64",
-        "manylinux_aarch64",
-        "macosx_arm64",
-        "macosx_x86_64",
-        "win_amd64",
-    }
+def check_native_wheels(directory: Path, version: str, *, include_macos: bool = True) -> None:
+    """Require the exact set built and tested by the selected CI matrix."""
+    expected = {"manylinux_x86_64", "manylinux_aarch64", "win_amd64"}
+    if include_macos:
+        expected.update(("macosx_arm64", "macosx_x86_64"))
     prefix = f"quite_admin-{version}-cp311-abi3-"
     for path in directory.glob("*.whl"):
         if path.name == f"quite_admin-{version}-py3-none-any.whl":
@@ -134,7 +130,9 @@ def check_native_wheels(directory: Path, version: str) -> None:
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--require-native", action="store_true")
+    parser.add_argument(
+        "--require-native", nargs="?", const="all", choices=("all", "linux-windows")
+    )
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     version = tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
@@ -145,7 +143,7 @@ def main():
     if any(not path.is_file() for path in artifacts):
         raise SystemExit("Build the current wheel and sdist before running the installation check.")
     if args.require_native:
-        check_native_wheels(root / "dist", version)
+        check_native_wheels(root / "dist", version, include_macos=args.require_native == "all")
     uv = shutil.which("uv")
     if uv is None:
         raise SystemExit("uv must be installed to create clean artifact environments.")
